@@ -39,15 +39,16 @@ const errors = [];
 try {
   const page = await browser.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(url);
   await page.waitForSelector(".opt");
 
   // Stage an option and a note, then reload: both survive.
-  await page.click('[data-opt="B"]');
+  await page.click(".opt:has([data-opt=B])");
   await page.fill('[data-key="note:q1"]', "Why not B?");
   await page.waitForTimeout(500);
   await page.reload();
-  await page.waitForSelector(".opt.picked");
+  await page.waitForSelector(".opt:has(input:checked)");
   assert.equal(await page.inputValue('[data-key="note:q1"]'), "Why not B?");
   assert.match(await page.textContent("#btn-send"), /Send 2/);
 
@@ -81,12 +82,24 @@ try {
   }));
   await page.waitForSelector(".procon >> text=fragile");
 
-  // Theme toggle cycles and is remembered.
+  // Theme toggle: flips to the opposite of what is shown, persists via the server,
+  // and the saved scheme is in the HTML before any script runs.
+  await page.emulateMedia({ colorScheme: "light" });
   await page.click("#theme-toggle");
-  assert.equal(await page.getAttribute("html", "data-theme"), "light");
+  assert.equal(await page.getAttribute('meta[name="color-scheme"]', "content"), "dark");
+  await page.waitForTimeout(300);
+  const raw = await (await fetch(url)).text();
+  assert.match(raw, /<meta name="color-scheme" content="dark">/);
   await page.reload();
   await page.waitForSelector(".opt");
-  assert.equal(await page.getAttribute("html", "data-theme"), "light");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+  // Toggling back to the system scheme removes the override.
+  await page.click("#theme-toggle");
+  assert.equal(await page.getAttribute('meta[name="color-scheme"]', "content"), "light dark");
+
+  // No Trusted Types or CSP violations.
+  const violations = await page.evaluate(() => window.__cspViolations || 0);
+  assert.equal(violations, 0);
 
   assert.deepEqual(errors, []);
   console.log("page e2e: ok");

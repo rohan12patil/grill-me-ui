@@ -1,8 +1,12 @@
-/* grill-me-ui: indigo + teal on cool neutrals. Every colour is a light-dark()
-   token, so the system theme works with no script and the toggle only sets
-   color-scheme on the root. */
+/* grill-me-ui: indigo + teal on cool neutrals.
+   Theming follows Chrome's Modern Web Guidance (dark-mode, dark-mode-toggle):
+   every colour is a light-dark() token, the root stays `color-scheme: light dark`,
+   and a saved override arrives as <meta name="color-scheme" content="light|dark">,
+   which the :has() rules below map back onto the root. No script is needed to render. */
 :root {
   color-scheme: light dark;
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
   --bg: light-dark(#f5f6fa, #0c1019);
   --panel: light-dark(#ffffff, #141a27);
   --panel-2: light-dark(#eef0f7, #1a2133);
@@ -29,8 +33,10 @@
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Browser-drawn UI follows the palette. */
+:root { accent-color: var(--accent); scrollbar-color: var(--ink-3) transparent; }
+::selection { background: var(--accent-soft); color: var(--ink); }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -44,6 +50,7 @@ code { font-family: var(--mono); font-size: .9em; background: var(--panel-2); pa
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .skip { position: absolute; left: -999px; } .skip:focus { left: 12px; top: 12px; z-index: 10; background: var(--panel); padding: 6px 10px; }
 [hidden] { display: none !important; }
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 button {
   font: inherit; font-size: 14px; color: var(--ink); background: var(--panel); cursor: pointer;
@@ -57,11 +64,27 @@ button.primary:hover:not(:disabled) { background: var(--accent); filter: brightn
 button.ghost { background: transparent; }
 button.small { font-size: 13px; padding: 4px 10px; min-height: 30px; }
 button.icon { padding: 6px 9px; display: inline-flex; align-items: center; }
-button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; display: none; }
-#theme-toggle[data-mode="system"] .i-system, #theme-toggle[data-mode="light"] .i-light, #theme-toggle[data-mode="dark"] .i-dark { display: block; }
+button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+/* The toggle shows the scheme you see now and offers the opposite. Both states are
+   in the markup; CSS hides the inactive one (and display:none hides it from AT too). */
+#theme-toggle :is(.i-dark, .to-light) { display: none; }
+@media (prefers-color-scheme: dark) {
+  #theme-toggle :is(.i-light, .to-dark) { display: none; }
+  #theme-toggle :is(.i-dark, .to-light) { display: revert; }
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) #theme-toggle {
+  & :is(.i-light, .to-dark) { display: none; }
+  & :is(.i-dark, .to-light) { display: revert; }
+}
+:root:has(> head > meta[name="color-scheme"][content="light"]) #theme-toggle {
+  & :is(.i-dark, .to-light) { display: none; }
+  & :is(.i-light, .to-dark) { display: revert; }
+}
 textarea {
   font: inherit; color: var(--ink); background: var(--panel); width: 100%; resize: vertical;
-  border: 1px solid var(--rule); border-radius: 10px; padding: 9px 11px; min-height: 64px;
+  border: 1px solid var(--rule); border-radius: 10px; padding: 9px 11px; min-height: 4lh; max-height: 40vh;
+  field-sizing: content;
 }
 textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 
@@ -80,7 +103,10 @@ h1 { font-size: 17px; margin: 0; line-height: 1.3; text-wrap: balance; }
 .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pill { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 99px; background: var(--panel-2); color: var(--ink-2); white-space: nowrap; }
 .pill.working { background: var(--accent-soft); color: var(--accent); }
-.pill.working::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 6px; animation: pulse 1.2s ease-in-out infinite; }
+.pill.working::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 6px;
+  @media (prefers-reduced-motion: no-preference) { animation: pulse 1.2s ease-in-out infinite; }
+}
 .pill.done { background: var(--teal-soft); color: var(--teal); }
 @keyframes pulse { 50% { opacity: .25; } }
 
@@ -110,7 +136,7 @@ h1 { font-size: 17px; margin: 0; line-height: 1.3; text-wrap: balance; }
 #card { max-width: 760px; outline: none; }
 .card-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
 .qid { font-family: var(--mono); font-size: 13px; color: var(--ink-3); }
-.card h2 { font-size: 22px; line-height: 1.3; margin: 0 0 10px; text-wrap: balance; }
+.card h2 { font-size: clamp(1.2rem, 1rem + 0.8vw, 1.5rem); line-height: 1.3; margin: 0 0 10px; text-wrap: balance; }
 .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--rule); color: var(--ink-2); }
 .badge.updated { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .badge.answered { color: var(--teal); border-color: transparent; background: var(--teal-soft); }
@@ -123,18 +149,26 @@ h1 { font-size: 17px; margin: 0; line-height: 1.3; text-wrap: balance; }
 .body { color: var(--ink-2); margin: 0 0 18px; white-space: pre-line; }
 .deps { font-size: 13px; color: var(--ink-3); margin: -10px 0 16px; }
 
-.options { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.options { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .opt {
-  display: grid; grid-template-columns: 32px 1fr; gap: 4px 12px; width: 100%; text-align: left;
+  position: relative; display: grid; grid-template-columns: 32px 1fr; gap: 12px; width: 100%; cursor: pointer;
   padding: 12px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--rule); box-shadow: var(--shadow);
+  transition: border-color .15s, background-color .15s;
 }
-.opt .k { grid-row: span 3; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; background: var(--panel-2); color: var(--ink-2); }
+.opt:hover { border-color: var(--accent-line); }
+.opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.opt:has(input:disabled) { cursor: default; }
+.opt .k { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; background: var(--panel-2); color: var(--ink-2); }
+.opt .otext { display: grid; gap: 4px; }
 .opt .tag { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.opt .was { font-size: 12px; font-weight: 600; color: var(--teal); }
 .opt.rec { border-color: var(--accent-line); }
 .opt.rec .k { background: var(--accent-soft); color: var(--accent); }
-.opt.picked { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.opt.picked .k { background: var(--accent); color: var(--accent-ink); }
-.opt.chosen { border-color: var(--teal); }
+/* Picked: a thicker border and a filled letter, so the state never rests on colour alone. */
+.opt:has(input:checked) { border: 2px solid var(--accent); padding: 11px 13px; background: var(--accent-soft); }
+.opt:has(input:checked) .k { background: var(--accent); color: var(--accent-ink); }
+.opt.chosen { border: 2px solid var(--teal); padding: 11px 13px; }
 .opt.chosen .k { background: var(--teal); color: var(--panel); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .chip { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; font-weight: 600; }
@@ -188,6 +222,8 @@ h1 { font-size: 17px; margin: 0; line-height: 1.3; text-wrap: balance; }
 .bar-actions { display: flex; gap: 10px; align-items: center; }
 .send-status { font-size: 13px; color: var(--ink-3); }
 
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
 dialog { border: 1px solid var(--rule); border-radius: 14px; background: var(--panel); color: var(--ink); max-width: min(640px, 92vw); padding: 20px 22px; }
 dialog::backdrop { background: rgb(10 12 24 / .45); }
 dialog h2 { margin: 0 0 12px; font-size: 18px; }
@@ -205,6 +241,12 @@ dialog h2 { margin: 0 0 12px; font-size: 18px; }
   .layout { grid-template-columns: 1fr; }
   #nav { border-right: 0; border-bottom: 1px solid var(--rule); max-height: 30vh; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before { animation: none !important; transition: none !important; }
+/* Windows High Contrast and other forced-colour modes drop backgrounds and shadows,
+   so state is carried by system-colour borders and outlines instead. */
+@media (forced-colors: active) {
+  .opt, .chip, .pill, .badge, .lvl-pill, .msg, .why, .note, .staged .s { border: 1px solid CanvasText; }
+  .opt:has(input:checked), .item.selected { outline: 3px solid Highlight; }
+  .opt:has(input:checked) .k, .opt .k { forced-color-adjust: auto; border: 1px solid CanvasText; }
+  .brand { background: Highlight; }
+  button.primary { border: 2px solid ButtonText; }
 }

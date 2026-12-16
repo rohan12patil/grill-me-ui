@@ -13,6 +13,11 @@ const DEFAULT_AXES = [
   { key: "cost", name: "Running cost" },
 ];
 
+// Every HTML string goes through this one Trusted Types policy. The CSP refuses
+// any other innerHTML write, so agent text can only reach the DOM via esc()/md().
+const ttPolicy = window.trustedTypes?.createPolicy("grill", { createHTML: (s) => s });
+const trusted = (s) => (ttPolicy ? ttPolicy.createHTML(s) : s);
+
 let S = null; // last state from the server
 let meta = { seq: 0, listener: { listening: true }, hasVisual: false };
 let stateText = "";
@@ -46,7 +51,7 @@ const byId = (id) => S?.questions.find((q) => q.id === id);
 function ordered() {
   if (!S) return [];
   const anyLevel = S.questions.some((q) => q.level);
-  return [...S.questions].sort((a, b) => {
+  return S.questions.toSorted((a, b) => {
     if (a.round !== b.round) return a.round - b.round;
     if (anyLevel) {
       const la = LEVEL_ORDER[a.level ?? "check"], lb = LEVEL_ORDER[b.level ?? "check"];
@@ -106,8 +111,6 @@ function pickOption(q, k) {
     const accept = cur.length === recSet.length && cur.every((x) => recSet.includes(x));
     return stage(q, { type: "answer", kind: accept ? "accept" : "option", options: cur });
   }
-  const st = drafts.staged[q.id];
-  if (st?.type === "answer" && st.option === k) return stage(q, null); // click again to unstage
   stage(q, { type: "answer", kind: k === q.rec?.option ? "accept" : "option", option: k });
 }
 
@@ -159,7 +162,7 @@ function render() {
     const el = document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
     if (el) {
       el.focus();
-      if (sel && el.setSelectionRange) el.setSelectionRange(sel[0], sel[1]);
+      if (sel && el.tagName === "TEXTAREA") el.setSelectionRange(sel[0], sel[1]);
     }
   }
 }
@@ -185,7 +188,7 @@ function renderHeader() {
   const banner = $("#banner");
   const showWarn = !S.finished && meta.listener && meta.listener.listening === false && S.agent.status !== "working";
   banner.hidden = !showWarn;
-  if (showWarn) banner.innerHTML = '<span class="dot" aria-hidden="true"></span>No agent is listening. Sends will queue until it resumes.';
+  if (showWarn) banner.innerHTML = trusted('<span class="dot" aria-hidden="true"></span>No agent is listening. Sends will queue until it resumes.');
 
   $("#btn-terms").hidden = !(S.terms && S.terms.length);
   $("#btn-terms").textContent = S.terms?.length ? `Glossary (${S.terms.length})` : "Glossary";
@@ -216,7 +219,7 @@ function renderNav() {
   const nav = $("#nav");
   const qs = ordered();
   if (!qs.length) {
-    nav.innerHTML = '<p class="hint">Questions appear here as the agent asks them.</p>';
+    nav.innerHTML = trusted('<p class="hint">Questions appear here as the agent asks them.</p>');
     return;
   }
   const maxRound = Math.max(...qs.map((q) => q.round));
@@ -225,7 +228,7 @@ function renderNav() {
   for (const q of qs) {
     if (q.round !== round) {
       round = q.round;
-      html += `<h3 class="round-h${round === maxRound ? " current" : ""}">Round ${round}</h3>`;
+      html += `<h2 class="round-h${round === maxRound ? " current" : ""}">Round ${round}</h2>`;
     }
     const [cls, glyph, label] = markFor(q);
     const lvl = q.level === "careful" || q.level === "yours" ? `<span class="lvl">${LEVEL_NAMES[q.level]}</span>` : "";
@@ -233,7 +236,7 @@ function renderNav() {
       <span class="mark ${cls}" aria-label="${label}">${glyph}</span>
       <span class="t">${md(q.title)}${lvl}</span></button>`;
   }
-  nav.innerHTML = html;
+  nav.innerHTML = trusted(html);
 }
 
 function chips(o) {
@@ -254,7 +257,7 @@ function answerText(q) {
 
 function renderMain() {
   $("#note").hidden = !S.note;
-  $("#note").innerHTML = S.note ? md(S.note) : "";
+  $("#note").innerHTML = trusted(S.note ? md(S.note) : "");
 
   const vv = $("#visual-view");
   const showVisual = drafts.view === "visual" && S.visual?.version;
@@ -269,9 +272,9 @@ function renderMain() {
       ${v.drawing ? "<span>regenerating…</span>" : v.stale ? '<span class="stale">Out of date</span><button type="button" class="small" data-act="regen">Regenerate</button>' : ""}
       <a href="${src}" target="_blank" rel="noopener">Open in new tab</a></div>`;
     if (!frame || frame.dataset.src !== src) {
-      vv.innerHTML = `${strip}<iframe id="visual-frame" title="Visual of the design so far" sandbox="allow-scripts" data-src="${src}" src="${src}"></iframe>`;
+      vv.innerHTML = trusted(`${strip}<iframe id="visual-frame" title="Visual of the design so far" sandbox="allow-scripts" data-src="${src}" src="${src}"></iframe>`);
     } else {
-      vv.querySelector(".visual-strip").outerHTML = strip;
+      vv.querySelector(".visual-strip").outerHTML = trusted(strip);
     }
     return;
   }
@@ -279,7 +282,7 @@ function renderMain() {
   const card = $("#card");
   const q = byId(drafts.selected);
   if (!q) {
-    card.innerHTML = `<p class="empty">${S.questions.length ? "Pick a question on the left." : "The agent is preparing the first round of questions…"}</p>`;
+    card.innerHTML = trusted(`<p class="empty">${S.questions.length ? "Pick a question on the left." : "The agent is preparing the first round of questions…"}</p>`);
     return;
   }
   const st = drafts.staged[q.id];
@@ -299,13 +302,19 @@ function renderMain() {
     q.multi ? '<span class="badge">Pick one or more</span>' : "",
   ].join("");
 
+  const inputType = q.multi ? "checkbox" : "radio";
   const opts = q.options
     .map((o) => {
       const isRec = recSet.includes(o.k);
       const recTag = isRec ? `<span class="tag">${q.level === "yours" ? "My lean" : "Recommended"}</span>` : "";
-      const cls = ["opt", isRec && "rec", picked.includes(o.k) && "picked", chosen.includes(o.k) && !picked.length && "chosen"].filter(Boolean).join(" ");
-      return `<li><button type="button" class="${cls}" data-opt="${esc(o.k)}" aria-pressed="${picked.includes(o.k)}" ${locked ? "disabled" : ""}>
-        <span class="k">${esc(o.k)}</span>${recTag}<span>${md(o.text)}</span>${chips(o)}</button></li>`;
+      const isPicked = picked.includes(o.k);
+      const isChosen = !picked.length && chosen.includes(o.k);
+      const cls = ["opt", isRec && "rec", isChosen && "chosen"].filter(Boolean).join(" ");
+      return `<label class="${cls}">
+        <input type="${inputType}" name="opt-${esc(q.id)}" value="${esc(o.k)}" data-opt="${esc(o.k)}" data-key="opt:${esc(q.id)}:${esc(o.k)}"
+          ${isPicked ? "checked" : ""} ${locked ? "disabled" : ""}>
+        <span class="k" aria-hidden="true">${esc(o.k)}</span>
+        <span class="otext">${recTag}<span>${md(o.text)}</span>${chips(o)}${isChosen ? '<span class="was">Your answer</span>' : ""}</span></label>`;
     })
     .join("");
 
@@ -314,11 +323,11 @@ function renderMain() {
   const deps = q.deps?.length ? `<p class="deps">Builds on ${q.deps.map((d) => `<code>${esc(d)}</code>`).join(", ")}</p>` : "";
   const textStaged = st?.type === "answer" && st.kind === "text";
 
-  card.innerHTML = `<div class="card">
+  card.innerHTML = trusted(`<div class="card">
     <div class="card-head"><span class="qid">${esc(q.id.toUpperCase())}</span>${level}${badges}</div>
     <h2>${md(q.title)}</h2>
     ${q.body ? `<p class="body">${md(q.body)}</p>` : ""}${deps}
-    ${q.options.length ? `<ul class="options">${opts}</ul>` : ""}
+    ${q.options.length ? `<fieldset class="options"><legend class="visually-hidden">${q.multi ? "Pick one or more options" : "Pick one option"}</legend>${opts}</fieldset>` : ""}
     ${recText}${why}
     ${q.status === "answered" && q.answer ? `<p class="answer-line">${esc(answerText(q))}</p>` : ""}
     ${locked ? "" : `<div class="freetext">
@@ -331,7 +340,7 @@ function renderMain() {
       ${q.status === "answered" || q.status === "deferred" ? `<button type="button" class="small ghost" data-act="reopen">${st?.type === "reopen" ? "Undo reopen" : "Reopen"}</button>` : ""}
       ${q.options.length > 1 ? `<button type="button" class="small ghost" data-act="explore" ${agentBusy() ? "disabled" : ""}>Explore deeper</button>` : ""}
     </div>`}
-  </div>`;
+  </div>`);
 }
 
 function threadHtml(list) {
@@ -343,15 +352,15 @@ function threadHtml(list) {
 function renderSide() {
   const side = $("#side");
   if (drafts.view === "visual" && S.visual?.version) {
-    side.innerHTML = `<h2 class="side-h">Visual feedback</h2>
+    side.innerHTML = trusted(`<h2 class="side-h">Visual feedback</h2>
       <div class="thread">${threadHtml(S.visual.thread)}</div>
       ${S.finished ? "" : `<div class="composer"><textarea data-key="visual-note" rows="3" placeholder="What should change in the visual?">${esc(drafts.visualNote || "")}</textarea>
-      <p class="hint">Goes with your next Send and redraws the visual.</p></div>`}`;
+      <p class="hint">Goes with your next Send and redraws the visual.</p></div>`}`);
     return;
   }
   const q = byId(drafts.selected);
   if (!q) {
-    side.innerHTML = '<h2 class="side-h">Discussion</h2><p class="hint">Each question has its own thread.</p>';
+    side.innerHTML = trusted('<h2 class="side-h">Discussion</h2><p class="hint">Each question has its own thread.</p>');
     return;
   }
   let explore = "";
@@ -368,11 +377,11 @@ function renderSide() {
   } else if (lastSent?.qs.has(q.id) && agentBusy()) {
     explore = '<p class="hint">The agent is working on this…</p>';
   }
-  side.innerHTML = `<h2 class="side-h">Discussion · ${esc(q.id.toUpperCase())}</h2>
+  side.innerHTML = trusted(`<h2 class="side-h">Discussion · ${esc(q.id.toUpperCase())}</h2>
     <div class="thread">${threadHtml(q.thread) || '<p class="hint">Ask the agent anything about this question. It will not answer the question for you.</p>'}</div>
     ${S.finished ? "" : `<div class="composer"><textarea data-key="note:${esc(q.id)}" rows="3" placeholder="Ask or push back…">${esc(drafts.notes[q.id] || "")}</textarea>
     <p class="hint">Goes with your next Send.</p></div>`}
-    ${explore}`;
+    ${explore}`);
 }
 
 function renderFooter() {
@@ -394,7 +403,7 @@ function renderFooter() {
     .filter(([id, t]) => t.trim() && !(drafts.staged[id]?.kind === "text"))
     .map(([id]) => id.toUpperCase());
   if (unstagedText.length) parts.push(`<span class="warn">Text in ${unstagedText.join(", ")} is not staged yet</span>`);
-  sum.innerHTML = parts.length ? parts.join("") : S.finished ? "" : '<span class="hint">Pick answers or write notes, then send them together.</span>';
+  sum.innerHTML = trusted(parts.length ? parts.join("") : S.finished ? "" : '<span class="hint">Pick answers or write notes, then send them together.</span>');
 
   const btn = $("#btn-send");
   btn.textContent = actions.length ? `Send ${actions.length} to agent` : "Send to agent";
@@ -410,14 +419,45 @@ function renderFooter() {
   $("#btn-finish").disabled = agentBusy();
 }
 
-function openDialog(title, bodyHtml, actionsHtml = '<button class="ghost" value="close">Close</button>') {
+function openDialog(title, bodyHtml, actionsHtml = '<button class="ghost" value="close" autofocus>Close</button>') {
   $("#dialog-title").textContent = title;
-  $("#dialog-body").innerHTML = bodyHtml;
-  $("#dialog-actions").innerHTML = actionsHtml;
+  $("#dialog-body").innerHTML = trusted(bodyHtml);
+  $("#dialog-actions").innerHTML = trusted(actionsHtml);
+  $("#dialog").returnValue = "";
   $("#dialog").showModal();
 }
 
+// closedby="any" gives light dismiss natively; this covers browsers without it.
+if (!("closedBy" in HTMLDialogElement.prototype)) {
+  $("#dialog").addEventListener("click", (e) => {
+    const d = e.currentTarget;
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    const inside = r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right;
+    if (!inside) d.close();
+  });
+}
+
 // ---------- events ----------
+
+// Native radios and checkboxes drive option picks. Clicking the staged radio
+// again unstages it (radios cannot be unchecked natively).
+document.addEventListener("click", (e) => {
+  const input = e.target.closest("input[data-opt]");
+  if (!input || !S) return;
+  const q = byId(drafts.selected);
+  if (!q || S.finished) return;
+  if (input.type === "radio" && drafts.staged[q.id]?.option === input.value) {
+    e.preventDefault();
+    stage(q, null);
+  }
+});
+document.addEventListener("change", (e) => {
+  const input = e.target.closest("input[data-opt]");
+  if (!input || !S) return;
+  const q = byId(drafts.selected);
+  if (q && !S.finished) pickOption(q, input.value);
+});
 
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("button, a");
@@ -432,7 +472,6 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const q = byId(drafts.selected);
-  if (t.dataset.opt && q) return pickOption(q, t.dataset.opt);
   if (t.dataset.remove !== undefined) {
     const a = buildActions()[Number(t.dataset.remove)];
     if (!a) return;
@@ -482,7 +521,7 @@ document.addEventListener("click", async (e) => {
     openDialog(
       "Finish this grill?",
       `<p>The agent will write the design doc to <code>${esc(S.doc)}</code> and stop asking questions.${n ? ` Your ${n} staged item${n > 1 ? "s" : ""} will be sent with it.` : ""}</p>`,
-      '<button class="ghost" value="close">Keep going</button><button class="primary" value="finish" id="confirm-finish">Finish and write the doc</button>',
+      '<button class="ghost" value="close" autofocus>Keep going</button><button class="primary" value="finish" id="confirm-finish">Finish and write the doc</button>',
     );
     return;
   }
@@ -507,11 +546,13 @@ document.addEventListener("click", async (e) => {
     );
     return;
   }
-  if (t.id === "theme-toggle") return cycleTheme();
+  if (t.id === "theme-toggle") return toggleTheme();
 });
 
 $("#dialog").addEventListener("close", async () => {
-  if ($("#dialog").returnValue === "finish" && !finishing) {
+  const choice = $("#dialog").returnValue;
+  $("#dialog").returnValue = "";
+  if (choice === "finish" && !finishing) {
     finishing = true;
     await sendAll([{ type: "finish" }]);
     finishing = false;
@@ -547,7 +588,7 @@ document.addEventListener("keydown", (e) => {
     if (!$("#btn-send").disabled) sendAll();
     return;
   }
-  if (e.target.matches("textarea, input") || $("#dialog").open) return;
+  if (e.target.matches("textarea, input:not([type=radio]):not([type=checkbox])") || $("#dialog").open) return;
   if (e.key === "j" || e.key === "k") {
     const qs = ordered();
     const i = qs.findIndex((q) => q.id === drafts.selected);
@@ -565,20 +606,24 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------- theme ----------
+// Two-state toggle (Modern Web Guidance, dark-mode-toggle): the button flips to
+// the opposite of what is rendered. If that matches the system preference the
+// override is removed, so the page follows the system again. The server writes
+// the saved value into <meta name="color-scheme"> before the first paint, and
+// CSS maps that meta to color-scheme, so nothing here is needed to render.
 
-let theme = "system";
-function applyTheme(mode) {
-  theme = mode;
-  document.documentElement.dataset.theme = mode;
-  const btn = $("#theme-toggle");
-  btn.dataset.mode = mode;
-  btn.setAttribute("aria-label", `Theme: ${mode}. Click to change.`);
-  btn.title = `Theme: ${mode}`;
-}
-function cycleTheme() {
-  const next = { system: "light", light: "dark", dark: "system" }[theme];
-  applyTheme(next);
-  api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: next }) }).catch(() => {});
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+const rendered = () => {
+  const c = schemeMeta.content;
+  return c === "light" || c === "dark" ? c : systemDark.matches ? "dark" : "light";
+};
+function toggleTheme() {
+  const target = rendered() === "dark" ? "light" : "dark";
+  const system = systemDark.matches ? "dark" : "light";
+  const stored = target === system ? null : target;
+  schemeMeta.content = stored ?? "light dark";
+  api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: stored }) }).catch(() => {});
 }
 
 // ---------- polling ----------
@@ -617,9 +662,7 @@ async function poll() {
 }
 
 async function boot() {
-  applyTheme("system");
-  const [prefs, saved] = await Promise.all([api("/api/prefs").catch(() => ({})), api("/api/drafts").catch(() => ({}))]);
-  if (prefs.theme) applyTheme(prefs.theme);
+  const saved = await api("/api/drafts").catch(() => ({}));
   drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {} };
   poll();
 }
