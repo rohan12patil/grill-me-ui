@@ -69,17 +69,24 @@ test("adr and glossary commands write into the project and log it", () => {
   assert.equal(r.number, 8);
   assert.equal(r.path, "docs/adr/0008-where-should-guest-checkout-live.md");
   const adr = fs.readFileSync(path.join(project, r.path), "utf8");
-  assert.match(adr, /^# 0008\. Where should guest checkout live\n/);
-  assert.match(adr, /## Decision\n\n\*\*First step\*\*/);
+  // MADR 4 layout: front matter, then the standard sections.
+  assert.match(adr, /^---\nstatus: accepted\ndate: \d{4}-\d\d-\d\d\nsource: "design grill \\"Checkout\\", question q1"\n---\n\n# Where should guest checkout live\n/);
+  assert.match(adr, /## Context and Problem Statement\n\nSign-in is step one today\./);
+  assert.match(adr, /## Considered Options\n\n\* A\. First step\n\* B\. Link under sign-in\n/);
+  assert.match(adr, /## Decision Outcome\n\nChosen option: "A\. First step", because removes the wall\./);
+  assert.match(adr, /We rejected option "B\. Link under sign-in", because keeps the wall\./);
+  assert.match(adr, /### Consequences\n\n\* Fewer accounts at first\./);
   assert.match(adr, /\| \*\*A\. First step\*\* \| good \| - \| mixed \| - \|/);
-  assert.match(adr, /- B\. Link under sign-in: Keeps the wall\./);
-  assert.match(adr, /## Consequences\n\nFewer accounts at first\./);
+  // The index lists every ADR with its status.
+  const index = fs.readFileSync(path.join(project, "docs/adr/README.md"), "utf8");
+  assert.match(index, /\| \[0007\]\(0007-older\.md\) \| Older \| unknown \|/);
+  assert.match(index, /\| \[0008\]\(0008-where-should-guest-checkout-live\.md\) \| Where should guest checkout live \| accepted \|/);
 
   // Reopened and decided again: same file, same number.
   run(["patch", "--session", session], JSON.stringify({ questions: [{ id: "q1", answer: { kind: "option", option: "B" } }] }));
   const again = JSON.parse(run(["adr", "--session", session, "--q", "q1"]).stdout);
   assert.equal(again.path, r.path);
-  assert.match(fs.readFileSync(path.join(project, r.path), "utf8"), /\*\*Link under sign-in\*\*/);
+  assert.match(fs.readFileSync(path.join(project, r.path), "utf8"), /Chosen option: "B\. Link under sign-in"/);
 
   const g = JSON.parse(run(["glossary", "--session", session]).stdout);
   assert.equal(g.path, "GLOSSARY.md");
@@ -91,8 +98,11 @@ test("adr and glossary commands write into the project and log it", () => {
   const sup = run(["adr", "--session", session, "--q", "q1", "--supersedes", "3"]);
   assert.equal(sup.status, 0, sup.stderr);
   assert.deepEqual(JSON.parse(sup.stdout).superseded, [3]);
-  assert.match(fs.readFileSync(path.join(project, r.path), "utf8"), /- Supersedes: \[ADR 0003\]\(0003-old-way\.md\)/);
-  assert.match(fs.readFileSync(path.join(project, "docs/adr/0003-old-way.md"), "utf8"), /- Status: Superseded by \[ADR 0008\]\(0008-where-should-guest-checkout-live\.md\)/);
+  const newer = fs.readFileSync(path.join(project, r.path), "utf8");
+  assert.match(newer, /^supersedes: ADR-0003$/m);
+  assert.match(newer, /This decision supersedes \[ADR-0003\]\(0003-old-way\.md\)\./);
+  assert.match(fs.readFileSync(path.join(project, "docs/adr/0003-old-way.md"), "utf8"), /- Status: Superseded by \[ADR-0008\]\(0008-where-should-guest-checkout-live\.md\) on \d{4}-/);
+  assert.match(fs.readFileSync(path.join(project, "docs/adr/README.md"), "utf8"), /\| \[0003\]\(0003-old-way\.md\) \| Old way \| Superseded by/);
   assert.notEqual(run(["adr", "--session", session, "--q", "q1", "--supersedes", "42"]).status, 0, "unknown ADR numbers are refused");
 
   // Switched off: the command refuses.
@@ -118,4 +128,31 @@ test("the records lock lets one writer in at a time and clears stale locks", () 
   const old = new Date(Date.now() - 60_000);
   fs.utimesSync(lock, old, old);
   assert.equal(withRecordsLock(project, () => "ran"), "ran");
+});
+
+test("superseding works on MADR, bullet and Nygard layouts, and a hand-written index is left alone", async () => {
+  const { adrStatus } = await import("../lib/records.mjs");
+  assert.equal(adrStatus("---\nstatus: accepted\n---\n# X"), "accepted");
+  assert.equal(adrStatus("# 1. X\n\n- Status: Proposed\n"), "Proposed");
+  assert.equal(adrStatus("# 1. X\n\n## Status\n\nAccepted\n\n## Context"), "Accepted");
+
+  const project = tmp();
+  const env = { ...process.env, GRILL_ME_HOME: tmp() };
+  const run = (args, input) => spawnSync(process.execPath, [CLI, ...args], { env, input, encoding: "utf8", cwd: project });
+  const adrDir = path.join(project, "docs/adr");
+  fs.mkdirSync(adrDir, { recursive: true });
+  fs.writeFileSync(path.join(adrDir, "0001-madr.md"), "---\nstatus: accepted\ndate: 2026-01-01\n---\n\n# Madr\n");
+  fs.writeFileSync(path.join(adrDir, "0002-nygard.md"), "# 2. Nygard\n\n## Status\n\nAccepted\n\n## Context\n");
+  fs.writeFileSync(path.join(adrDir, "README.md"), "# Our decisions\n\nHand-written.\n");
+  const { session } = JSON.parse(run(["new", "--topic", "Swap"]).stdout);
+  run(["patch", "--session", session], JSON.stringify({
+    questions: [{ id: "q1", round: 1, title: "Replace both?", durable: true, status: "answered", answer: { kind: "option", option: "A" },
+      options: [{ k: "A", text: "Yes" }, { k: "B", text: "No" }], rec: { option: "A", why: "w" } }],
+  }));
+  const r = run(["adr", "--session", session, "--q", "q1", "--supersedes", "1,2"]);
+  assert.equal(r.status, 0, r.stderr);
+  const madr = fs.readFileSync(path.join(adrDir, "0001-madr.md"), "utf8");
+  assert.match(madr, /^status: "superseded by \[ADR-0003\]\(0003-replace-both\.md\)"\nsuperseded-on: \d{4}-/m);
+  assert.match(fs.readFileSync(path.join(adrDir, "0002-nygard.md"), "utf8"), /## Status\n\nSuperseded by \[ADR-0003\]/);
+  assert.equal(fs.readFileSync(path.join(adrDir, "README.md"), "utf8"), "# Our decisions\n\nHand-written.\n");
 });

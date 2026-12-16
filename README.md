@@ -90,7 +90,9 @@ The agent reads your code and docs first, then opens the page and prints its URL
   decision (hard to reverse, surprising, a real trade-off) gets an ADR in `docs/adr/`. Both
   are written by the skill's own commands, listed on the page, and can be switched off there.
   Several grills in one project share them: ADR numbers carry on, the glossary merges, and a
-  decision that overturns an earlier ADR marks that one "Superseded by" the new one.
+  decision that overturns an earlier ADR marks that one "superseded by" the new one. ADRs use
+  the [MADR](https://adr.github.io/madr/) layout, and `docs/adr/README.md` indexes them with
+  their status so later agents know which decisions are binding.
 - **Discuss** any question in the right-hand panel. The note goes with your next Send.
 - **Defer** or **Reopen** a question at any time.
 - **Explore deeper** asks the agent for a pros and cons table of that question's options,

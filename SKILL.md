@@ -105,8 +105,13 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <t
 2. **Ground yourself before asking anything.** Read what already answers questions: the code
    that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
    design docs. Never ask the user what the repository can tell you. Use the words the
-   glossary already defines, and treat existing ADRs as settled: if a question would overturn
-   one, say so in its body, name the ADR, and make it `careful`. If the user mentioned
+   glossary already defines. For decisions, start with `docs/adr/README.md` (the ADR index)
+   and open the ADRs that touch the topic:
+   - **accepted** ADRs are binding. Never ask a question that quietly assumes otherwise. If
+     the topic needs one changed, ask that as its own question: name the ADR in the body,
+     propose the specific change, and make it `careful` and `durable`.
+   - **proposed** ADRs are context, not rules. **superseded** ADRs are history only: follow
+     the "superseded by" link to the one in force. If the user mentioned
    documents that are not in the repo (a PRD, notes, a design export), tell them they can
    drop those files on the page; they reach you with the next Send (see `docs` below).
 3. Patch round 1: one to three independent questions (see Interview method), any `terms`,
@@ -162,10 +167,15 @@ hand, so the format is the same for every agent and each write is logged in `sta
     "consequences": "What becomes easier, what becomes harder, and what to watch." }
   ```
 
-  It writes `docs/adr/NNNN-<slug>.md` with the decision, a ratings table and your prose. If a
+  It writes `docs/adr/NNNN-<slug>.md` in the MADR layout (front matter with status and
+  date; Context and Problem Statement, Considered Options, Decision Outcome, Consequences,
+  Pros and Cons) and regenerates the index `docs/adr/README.md`. Keep each ADR short: state
+  the rule once, here, and link to it from the design doc rather than restating it.
+  `consequences` may be a list (one "Good, because…" / "Bad, because…" per item). If a
   question is reopened and decided again, run it again: the same file is rewritten. If a new
   decision replaces an ADR from an earlier grill, add `--supersedes 3` (several: `3,5`): the
-  new ADR links to the old one, and the old one's status becomes "Superseded by" the new one.
+  new ADR links to the old one, and the old one's status becomes "superseded by" the new one,
+  with the date.
   Never edit or delete an old ADR by hand. Few ADRs is normal; routine choices never get one.
   Numbering continues across grills, and a lock keeps two grills from taking the same number.
 - If the user switches one off mid-grill, stop writing it; never delete what was written.
