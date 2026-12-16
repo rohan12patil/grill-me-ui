@@ -1,0 +1,19 @@
+{
+  "name": "grill-me-ui",
+  "version": "0.1.0",
+  "description": "Get grilled on your plan by a coding agent, on a local browser page.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "grill-me-ui": "skills/grill-me-ui/bin/grill.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/state.test.mjs test/cli.test.mjs test/uploads.test.mjs test/records.test.mjs",
+    "test:e2e": "node test/page.e2e.mjs",
+    "demo": "node scripts/demo.mjs"
+  }
+}
