@@ -96,7 +96,7 @@ button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; s
 /* One mode button cycles Indigo light → Indigo dark → Terminal light → Terminal dark.
    It shows the mode you see now. Scheme icons follow the rendered scheme in CSS alone
    (system preference, or the saved override in <meta name="color-scheme">). */
-.mode { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; }
+.mode { display: inline-flex; align-items: center; }
 .mode svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .mode .i-dark { display: none; }
 @media (prefers-color-scheme: dark) {
@@ -105,9 +105,7 @@ button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; s
 }
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .mode { & .i-light { display: none; } & .i-dark { display: block; } }
 :root:has(> head > meta[name="color-scheme"][content="light"]) .mode { & .i-dark { display: none; } & .i-light { display: block; } }
-.mode .s-terminal { display: none; }
-:root[data-style="terminal"] .mode .s-terminal { display: inline; }
-:root:not([data-style="terminal"]) .mode { padding: 6px 9px; }
+.mode { padding: 6px 9px; }
 
 textarea {
   font: inherit; color: var(--ink); background: var(--panel); width: 100%; resize: vertical;
