@@ -53,7 +53,7 @@ ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.agents/skills/grill-me-ui   # Copi
 ```
 
 Most agents other than Claude Code read the shared `~/.agents/skills/` folder, so those two
-links cover every agent in the table below.
+links cover every agent listed under Agents below.
 
 On Windows, use a junction in PowerShell. It works like a link and needs no admin rights:
 
@@ -64,8 +64,8 @@ New-Item -ItemType Junction -Path $HOME\.claude\skills\grill-me-ui -Target $HOME
 New-Item -ItemType Junction -Path $HOME\.agents\skills\grill-me-ui -Target $HOME\src\grill-me-ui\skills\grill-me-ui
 ```
 
-To use it in one repository only, put the folder in that repo's skills folder from the table
-below. `.agents/skills/` works for every agent except Claude Code, which reads
+To use it in one repository only, put the folder in that repo's skills folder from the Agents
+table below. `.agents/skills/` works for every agent except Claude Code, which reads
 `.claude/skills/`.
 
 ### Permissions
@@ -79,6 +79,10 @@ Sessions are stored in `~/.grill-me-ui/`.
   `--add-dir` for the skill folder and for `~/.grill-me-ui`. On Windows, Copilot CLI runs
   commands in PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. You can install it with
   `winget install --id Microsoft.PowerShell --source winget`.
+
+## Agents
+
+Where each agent looks for skills, and how to start a grill in it.
 
 | Agent | User folder | Project folder | Start a grill | Check it installed |
 |---|---|---|---|---|
