@@ -148,4 +148,5 @@ npm run test:e2e    # drives the page in Chromium; needs the playwright package
 
 ## License
 
-MIT
+MIT. The bundled Noto Sans font in `ui/fonts/` is under the SIL Open Font License 1.1
+(`ui/fonts/OFL.txt`).
