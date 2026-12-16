@@ -84,13 +84,14 @@ try {
 
   // Upload with the button, and by dropping a file on the page.
   await page.setInputFiles("#file-input", { name: "PRD.md", mimeType: "text/markdown", buffer: Buffer.from("# PRD\nGuests pay first.") });
-  await page.waitForSelector("#sources >> text=PRD.md");
+  await page.waitForSelector('#sources [data-remove-doc] >> xpath=..', { state: "attached" });
+  await page.waitForSelector("#sources .doc:has-text('PRD.md'):has(.state)");
   await page.evaluate(() => {
     const dt = new DataTransfer();
     dt.items.add(new File(["a,b\n1,2"], "data.csv", { type: "text/csv" }));
     for (const type of ["dragenter", "dragover", "drop"]) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true }));
   });
-  await page.waitForSelector("#sources >> text=data.csv");
+  await page.waitForSelector("#sources .doc:has-text('data.csv'):has(.state)");
   assert.equal(await page.isHidden("#dropzone"), true);
   assert.match(await page.textContent("#staged-summary"), /2 files/);
   await page.click("#btn-send");
@@ -109,8 +110,9 @@ try {
   // Attach a file in a question's discussion: it travels as a docs action for that question.
   await page.click('.item[data-q="q2"]');
   await page.setInputFiles('[data-attach-q="q2"]', { name: "wallets.md", mimeType: "text/markdown", buffer: Buffer.from("Apple Pay share: 31%") });
-  await page.waitForSelector("#side .att >> text=wallets.md");
-  assert.match(await page.textContent("#staged-summary"), /Q2 1 file/);
+  // Wait for the finished upload (a removable chip), not the "Uploading…" placeholder.
+  await page.waitForSelector('#side .att:has(button[aria-label="Remove wallets.md"])');
+  await page.waitForFunction(() => /Q2 1 file/.test(document.querySelector("#staged-summary").textContent));
   await page.click("#btn-send");
   const att = JSON.parse(cli(["wait", "--session", session, "--after", String(up.seq), "--timeout", "5"]));
   assert.equal(att.actions[0].q, "q2");
@@ -131,30 +133,28 @@ try {
   await page.waitForSelector("#records .written >> text=GLOSSARY.md");
   assert.equal(await page.isChecked('[data-record="adr"]'), false);
 
-  // Theme toggle: flips to the opposite of what is shown, persists via the server,
-  // and the saved scheme is in the HTML before any script runs.
+  // One mode button cycles Indigo light → Indigo dark → Terminal light → Terminal dark.
+  // A scheme equal to the system's is not stored, so the page follows the system again.
   await page.emulateMedia({ colorScheme: "light" });
-  await page.click("#theme-toggle");
-  assert.equal(await page.getAttribute('meta[name="color-scheme"]', "content"), "dark");
+  const mode = async () => [await page.getAttribute("html", "data-style"), await page.getAttribute('meta[name="color-scheme"]', "content")];
+  assert.deepEqual(await mode(), ["indigo", "light dark"]);
+  await page.click("#mode-toggle");
+  assert.deepEqual(await mode(), ["indigo", "dark"]);
+  await page.click("#mode-toggle");
+  assert.deepEqual(await mode(), ["terminal", "light dark"]);
+  await page.click("#mode-toggle");
+  assert.deepEqual(await mode(), ["terminal", "dark"]);
+  assert.match(await page.getAttribute("#mode-toggle", "aria-label"), /Terminal, dark\. Switch to Indigo, light/);
   await page.waitForTimeout(300);
   const raw = await (await fetch(url)).text();
   assert.match(raw, /<meta name="color-scheme" content="dark">/);
+  assert.match(raw, /data-style="terminal"/);
   await page.reload();
   await page.waitForSelector(".opt");
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
-  // Toggling back to the system scheme removes the override.
-  await page.click("#theme-toggle");
-  assert.equal(await page.getAttribute('meta[name="color-scheme"]', "content"), "light dark");
-
-  // Style switch: Indigo by default, Terminal on click, remembered by the server.
-  assert.equal(await page.getAttribute("html", "data-style"), "indigo");
-  await page.click('[data-style-pick="terminal"]');
-  assert.equal(await page.getAttribute('[data-style-pick="terminal"]', "aria-pressed"), "true");
-  await page.waitForTimeout(300);
-  await page.reload();
-  await page.waitForSelector(".opt");
-  assert.equal(await page.getAttribute("html", "data-style"), "terminal");
   assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /monospace|Mono|Menlo|Consolas/);
+  await page.click("#mode-toggle");
+  assert.deepEqual(await mode(), ["indigo", "light dark"]);
 
   // No Trusted Types or CSP violations.
   const violations = await page.evaluate(() => window.__cspViolations || 0);

@@ -80,7 +80,7 @@ Each question carries an **importance level** (Skim, Check, Decide carefully, Yo
 rating chips for user experience, correctness, risk and running cost, so you know where to
 spend your attention.
 
-Two styles, **Indigo** (default) and **Terminal** (monospace, lime on near-black), switch from the header. The sun/moon button flips light and dark; flipping back to your system's scheme follows the system again. Both choices are remembered across grills and applied before the first paint.
+Two styles, **Indigo** (default) and **Terminal** (monospace, lime on near-black), each in light and dark. One button at the right end of the header cycles through all four: Indigo light, Indigo dark, Terminal light, Terminal dark. When the scheme matches your system's, the page follows the system again. The choice is remembered across grills and applied before the first paint.
 
 To pick an unfinished grill back up: `/grill-me-ui resume`. Anything you sent while the agent
 was away is replayed.

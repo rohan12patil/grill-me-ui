@@ -645,8 +645,7 @@ document.addEventListener("click", async (e) => {
     );
     return;
   }
-  if (t.id === "theme-toggle") return toggleTheme();
-  if (t.dataset.stylePick) return pickStyle(t.dataset.stylePick);
+  if (t.id === "mode-toggle") return cycleMode();
 });
 
 $("#dialog").addEventListener("close", async () => {
@@ -780,40 +779,49 @@ document.addEventListener("drop", (e) => {
   uploadFiles(e.dataTransfer.files, q);
 });
 
-// ---------- theme ----------
-// Two-state toggle (Modern Web Guidance, dark-mode-toggle): the button flips to
-// the opposite of what is rendered. If that matches the system preference the
-// override is removed, so the page follows the system again. The server writes
-// the saved value into <meta name="color-scheme"> before the first paint, and
-// CSS maps that meta to color-scheme, so nothing here is needed to render.
+// ---------- mode: style × colour scheme, one button ----------
+// Follows Modern Web Guidance (dark-mode-toggle): the scheme override is written
+// to <meta name="color-scheme"> and CSS maps it onto the root; when the scheme
+// you pick equals the system's, the override is removed so the page follows the
+// system again. The style (Indigo or Terminal) lives in <html data-style>. The
+// server writes both into the HTML before the first paint.
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const schemeMeta = document.querySelector('meta[name="color-scheme"]');
-const rendered = () => {
+const STYLE_NAMES = { indigo: "Indigo", terminal: "Terminal" };
+const MODES = [
+  ["indigo", "light"],
+  ["indigo", "dark"],
+  ["terminal", "light"],
+  ["terminal", "dark"],
+];
+const renderedScheme = () => {
   const c = schemeMeta.content;
   return c === "light" || c === "dark" ? c : systemDark.matches ? "dark" : "light";
 };
-function toggleTheme() {
-  const target = rendered() === "dark" ? "light" : "dark";
+const currentStyle = () => (STYLE_NAMES[document.documentElement.dataset.style] ? document.documentElement.dataset.style : "indigo");
+
+function labelModeButton() {
+  const i = MODES.findIndex(([st, sc]) => st === currentStyle() && sc === renderedScheme());
+  const [ns, nc] = MODES[(i + 1) % MODES.length];
+  const btn = $("#mode-toggle");
+  const label = `Theme: ${STYLE_NAMES[currentStyle()]}, ${renderedScheme()}. Switch to ${STYLE_NAMES[ns]}, ${nc}.`;
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+}
+
+function cycleMode() {
+  const i = MODES.findIndex(([st, sc]) => st === currentStyle() && sc === renderedScheme());
+  const [style, scheme] = MODES[(i + 1) % MODES.length];
   const system = systemDark.matches ? "dark" : "light";
-  const stored = target === system ? null : target;
+  const stored = scheme === system ? null : scheme;
   schemeMeta.content = stored ?? "light dark";
-  api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: stored }) }).catch(() => {});
-}
-
-// ---------- style (Indigo or Terminal) ----------
-// The server writes the saved style into <html data-style> before first paint.
-
-function syncStyleButtons() {
-  for (const b of document.querySelectorAll("[data-style-pick]"))
-    b.setAttribute("aria-pressed", String(b.dataset.stylePick === document.documentElement.dataset.style));
-}
-function pickStyle(style) {
   document.documentElement.dataset.style = style;
-  syncStyleButtons();
-  api("/api/prefs", { method: "PUT", body: JSON.stringify({ style }) }).catch(() => {});
+  labelModeButton();
+  api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: stored, style }) }).catch(() => {});
 }
-syncStyleButtons();
+systemDark.addEventListener("change", labelModeButton);
+labelModeButton();
 
 // ---------- polling ----------
 
