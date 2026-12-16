@@ -23,7 +23,7 @@ let meta = { seq: 0, listener: { listening: true }, hasVisual: false, uploads: [
 let uploading = []; // names being uploaded right now
 let uploadError = "";
 let stateText = "";
-let drafts = { selected: null, staged: {}, texts: {}, notes: {}, visualNote: "", view: "questions", docs: [] };
+let drafts = { selected: null, staged: {}, texts: {}, notes: {}, visualNote: "", view: "questions", docs: [], record: null };
 let lastSent = null; // { seq, qs: Set }
 let sendError = "";
 let finishing = false;
@@ -90,6 +90,11 @@ function buildActions() {
   }
   const docIds = (drafts.docs || []).filter((id) => meta.uploads.some((u) => u.id === id) && !meta.sentUploads.includes(id));
   if (docIds.length) actions.unshift({ type: "docs", ids: docIds });
+  if (drafts.record) {
+    const cur = S?.record || { glossary: true, adr: true };
+    if (drafts.record.glossary !== (cur.glossary !== false) || drafts.record.adr !== (cur.adr !== false))
+      actions.push({ type: "record", ...drafts.record });
+  }
   const vn = (drafts.visualNote || "").trim();
   if (vn && S?.visual) actions.push({ type: "visual-feedback", text: vn });
   return actions;
@@ -142,6 +147,7 @@ async function sendAll(extra = []) {
     drafts.notes = {};
     drafts.visualNote = "";
     drafts.docs = [];
+    drafts.record = null;
     saveDrafts();
     render();
   }
@@ -162,6 +168,7 @@ function render() {
   renderMain();
   renderSide();
   renderSources();
+  renderRecords();
   renderFooter();
 
   if (focusKey) {
@@ -269,6 +276,23 @@ function renderSources() {
     ${items.join("") || '<p class="hint">Drop files anywhere, or use <b>Add docs</b>, to give the agent your specs, notes or designs.</p>'}
     ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`);
 }
+
+// What this grill writes into the repo, and what it has written so far.
+function renderRecords() {
+  const cur = S.record || { glossary: true, adr: true };
+  const want = drafts.record || { glossary: cur.glossary !== false, adr: cur.adr !== false };
+  const locked = S.finished ? "disabled" : "";
+  const written = (S.written || [])
+    .map((w) => `<li><span class="k">${w.kind === "adr" ? `ADR ${String(w.number ?? "").padStart(4, "0")}` : "Glossary"}</span><code>${esc(w.path)}</code></li>`)
+    .join("");
+  setRecords(`<h2 id="records-h" class="round-h">Repo docs</h2>
+    <label class="toggle"><input type="checkbox" data-record="glossary" ${want.glossary ? "checked" : ""} ${locked}> Glossary <code>GLOSSARY.md</code></label>
+    <label class="toggle"><input type="checkbox" data-record="adr" ${want.adr ? "checked" : ""} ${locked}> Decision records <code>docs/adr/</code></label>
+    ${written ? `<ul class="written" aria-label="Written so far">${written}</ul>` : '<p class="hint">Settled terms and big decisions are written here as you go.</p>'}`);
+}
+const setRecords = (h) => {
+  $("#records").innerHTML = trusted(h);
+};
 
 function chips(o) {
   if (!o.ratings) return "";
@@ -431,7 +455,9 @@ function renderFooter() {
           ? `${a.q.toUpperCase()} note`
           : a.type === "visual-feedback"
             ? "Visual note"
-            : a.type === "docs"
+            : a.type === "record"
+              ? "Repo docs settings"
+              : a.type === "docs"
               ? `${a.ids.length} doc${a.ids.length > 1 ? "s" : ""}`
             : `${a.q.toUpperCase()} ${a.type}`;
     return `<span class="s">${esc(label)}<button type="button" data-remove="${i}" aria-label="Remove ${esc(label)}">×</button></span>`;
@@ -490,6 +516,13 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  const rec = e.target.closest("input[data-record]");
+  if (rec && S) {
+    const cur = S.record || { glossary: true, adr: true };
+    drafts.record = { glossary: cur.glossary !== false, adr: cur.adr !== false, ...drafts.record, [rec.dataset.record]: rec.checked };
+    saveDrafts();
+    return renderFooter();
+  }
   const input = e.target.closest("input[data-opt]");
   if (!input || !S) return;
   const q = byId(drafts.selected);
@@ -525,6 +558,7 @@ document.addEventListener("click", async (e) => {
     const a = buildActions()[Number(t.dataset.remove)];
     if (!a) return;
     if (a.type === "docs") drafts.docs = [];
+    else if (a.type === "record") drafts.record = null;
     else if (a.type === "thread") delete drafts.notes[a.q];
     else if (a.type === "visual-feedback") drafts.visualNote = "";
     else delete drafts.staged[a.q];
@@ -795,7 +829,7 @@ async function poll() {
 
 async function boot() {
   const saved = await api("/api/drafts").catch(() => ({}));
-  drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {}, docs: saved.docs || [] };
+  drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {}, docs: saved.docs || [], record: saved.record || null };
   poll();
 }
 boot();

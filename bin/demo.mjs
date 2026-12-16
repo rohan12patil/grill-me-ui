@@ -8,15 +8,20 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createSession, patchSession, readEvents, readState, runningServer } from "../lib/session.mjs";
 import { sleep } from "../lib/util.mjs";
+import { writeAdr, writeGlossary } from "../lib/records.mjs";
 
 process.env.GRILL_ME_HOME ||= path.join(os.tmpdir(), "grill-me-ui-demo");
 fs.rmSync(path.join(process.env.GRILL_ME_HOME, "sessions"), { recursive: true, force: true });
+// A throwaway "project" for the demo to write GLOSSARY.md and ADRs into.
+const PROJECT = path.join(process.env.GRILL_ME_HOME, "demo-project");
+fs.rmSync(PROJECT, { recursive: true, force: true });
+fs.mkdirSync(PROJECT, { recursive: true });
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "grill.mjs");
 const { session } = createSession({
   topic: "Checkout redesign",
   intent: "Cut cart abandonment on mobile without losing account sign-ups.",
-  cwd: os.tmpdir(),
+  cwd: PROJECT,
 });
 
 patchSession(session, {
@@ -56,7 +61,8 @@ const serve = spawn(process.execPath, [CLI, "serve", "--session", session, "--op
 serve.stdout.on("data", (b) => {
   for (const line of b.toString().split("\n").filter(Boolean)) {
     const ev = JSON.parse(line);
-    if (ev.type === "ready") console.log(`\n  grill-me-ui demo: ${ev.url}\n  (a scripted agent answers; Ctrl+C to stop)\n`);
+    if (ev.type === "ready")
+      console.log(`\n  grill-me-ui demo: ${ev.url}\n  (a scripted agent answers; Ctrl+C to stop)\n  glossary and ADRs are written to ${PROJECT}\n`);
   }
 });
 const stop = () => {
@@ -92,6 +98,8 @@ for (;;) {
       for (const f of a.files)
         docs.push({ id: f.id, name: f.name, status: f.text ? "read" : "unreadable", summary: f.text ? `Demo agent read ${f.chars.toLocaleString()} characters. A real agent summarises what it settles.` : "Demo agent cannot open this kind of file." });
       questions.push({ id: "q1", refs: a.files.map((f) => f.id) });
+    } else if (a.type === "record") {
+      patchSession(session, { record: { ...(typeof a.glossary === "boolean" ? { glossary: a.glossary } : {}), ...(typeof a.adr === "boolean" ? { adr: a.adr } : {}) } });
     } else if (a.type === "finish") finished = { doc: state.doc };
   }
   const round = Math.max(...state.questions.map((q) => q.round)) + 1;
@@ -104,4 +112,19 @@ for (;;) {
     });
   }
   patchSession(session, { agent: { status: "waiting", handled: ev.seq }, questions, ...(docs.length ? { docs } : {}), ...(finished ? { finished } : {}) });
+
+  // Repo docs, as a real agent would do with `grill.mjs glossary` and `grill.mjs adr`.
+  const now = readState(session);
+  const written = [];
+  if (now.record?.glossary !== false && !(now.written || []).some((w) => w.kind === "glossary")) {
+    const g = writeGlossary(now.project, now.terms);
+    written.push({ path: g.path, kind: "glossary", title: "Glossary" });
+  }
+  if (now.record?.adr !== false)
+    for (const q of now.questions.filter((x) => x.durable && x.status === "answered"))
+      if (!(now.written || []).some((w) => w.q === q.id) || ev.actions.some((a) => a.q === q.id && a.type === "answer")) {
+        const r = writeAdr(now.project, now, q.id, { consequences: "Demo ADR. A real agent writes the context, trade-offs and consequences." });
+        written.push({ path: r.path, kind: "adr", q: q.id, number: r.number, title: q.title });
+      }
+  if (written.length) patchSession(session, { written });
 }

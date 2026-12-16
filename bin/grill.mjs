@@ -18,6 +18,7 @@ import {
   touchListener,
 } from "../lib/session.mjs";
 import { PatchError } from "../lib/state.mjs";
+import { writeAdr, writeGlossary } from "../lib/records.mjs";
 import { pidAlive, readJson, sleep, writeJsonAtomic } from "../lib/util.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -33,6 +34,10 @@ const HELP = `grill-me-ui
   wait     --session DIR [--after N] [--timeout S]
                                                   block until the next Send (exit 3 on timeout)
   pending  --session DIR                          print Sends the agent has not handled yet
+  glossary --session DIR [--path P]               merge the grill's terms into GLOSSARY.md
+  adr      --session DIR --q ID [--file P|-]      write the ADR for an answered durable question
+                                                  (P or stdin with -: optional JSON with context, why, consequences,
+                                                  rejected {A: "..."}, status, supersedes)
   sessions [--all]                                list this project's sessions
   stop     --session DIR                          stop the session's server
 `;
@@ -75,9 +80,17 @@ function openBrowser(url) {
 }
 
 async function cmdNew() {
-  const v = args({ topic: { type: "string" }, intent: { type: "string" }, doc: { type: "string" } });
+  const v = args({
+    topic: { type: "string" },
+    intent: { type: "string" },
+    doc: { type: "string" },
+    "no-glossary": { type: "boolean" },
+    "no-adr": { type: "boolean" },
+  });
   try {
-    out(createSession({ topic: v.topic, intent: v.intent, doc: v.doc }));
+    const made = createSession({ topic: v.topic, intent: v.intent, doc: v.doc });
+    if (v["no-glossary"] || v["no-adr"]) patchSession(made.session, { record: { glossary: !v["no-glossary"], adr: !v["no-adr"] } });
+    out(made);
   } catch (err) {
     die(err.message);
   }
@@ -221,6 +234,44 @@ async function cmdPending() {
   for (const e of pending(needSession(v))) out(e);
 }
 
+async function cmdGlossary() {
+  const v = args({ session: { type: "string" }, path: { type: "string" } });
+  const dir = needSession(v);
+  const state = readState(dir);
+  if (state.record?.glossary === false) die("the glossary is switched off for this grill");
+  const r = writeGlossary(state.project, state.terms, v.path || "GLOSSARY.md");
+  if (r.added.length || r.updated.length || !(state.written || []).some((w) => w.path === r.path))
+    patchSession(dir, { written: [{ path: r.path, kind: "glossary", title: "Glossary", terms: state.terms.length, at: new Date().toISOString() }] });
+  out({ ok: true, ...r });
+}
+
+async function cmdAdr() {
+  const v = args({ session: { type: "string" }, q: { type: "string" }, file: { type: "string" } });
+  const dir = needSession(v);
+  if (!v.q) die("--q is required");
+  const state = readState(dir);
+  if (state.record?.adr === false) die("ADRs are switched off for this grill");
+  let extra = {};
+  if (v.file) {
+    // `--file -` reads the JSON from stdin (a heredoc); never read stdin otherwise,
+    // since some agent shells leave it open and a read would hang.
+    try {
+      extra = JSON.parse(fs.readFileSync(v.file === "-" ? 0 : v.file, "utf8"));
+    } catch (err) {
+      die(`--file is not valid JSON: ${err.message}`);
+    }
+  }
+  let r;
+  try {
+    r = writeAdr(state.project, state, v.q, extra);
+  } catch (err) {
+    die(err.message);
+  }
+  const q = state.questions.find((x) => x.id === v.q);
+  patchSession(dir, { written: [{ path: r.path, kind: "adr", q: v.q, number: r.number, title: q.title, at: new Date().toISOString() }] });
+  out({ ok: true, ...r });
+}
+
 async function cmdSessions() {
   const v = args({ all: { type: "boolean" } });
   for (const s of listSessions({ all: v.all })) out(s);
@@ -244,6 +295,8 @@ const commands = {
   wait: cmdWait,
   pending: cmdPending,
   sessions: cmdSessions,
+  glossary: cmdGlossary,
+  adr: cmdAdr,
   stop: cmdStop,
 };
 

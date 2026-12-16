@@ -106,6 +106,19 @@ try {
   await page.click('.item[data-q="q3"]');
   await page.waitForSelector(".refs >> text=PRD.md");
 
+  // Repo docs: switching the ADR box off stages a record action; written files are listed.
+  await page.uncheck('[data-record="adr"]');
+  assert.match(await page.textContent("#staged-summary"), /Repo docs settings/);
+  await page.click("#btn-send");
+  const rec = JSON.parse(cli(["wait", "--session", session, "--after", String(up.seq), "--timeout", "5"]));
+  assert.deepEqual(rec.actions, [{ type: "record", glossary: true, adr: false }]);
+  cli(["patch", "--session", session], JSON.stringify({
+    agent: { status: "waiting", handled: rec.seq }, record: { adr: false },
+    written: [{ path: "GLOSSARY.md", kind: "glossary", title: "Glossary" }],
+  }));
+  await page.waitForSelector("#records .written >> text=GLOSSARY.md");
+  assert.equal(await page.isChecked('[data-record="adr"]'), false);
+
   // Theme toggle: flips to the opposite of what is shown, persists via the server,
   // and the saved scheme is in the HTML before any script runs.
   await page.emulateMedia({ colorScheme: "light" });

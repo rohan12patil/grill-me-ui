@@ -78,7 +78,9 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <t
    The doc defaults to `docs/<topic-slug>-design.md`. Keep the printed `session` folder.
 2. **Ground yourself before asking anything.** Read what already answers questions: the code
    that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
-   design docs. Never ask the user what the repository can tell you. If the user mentioned
+   design docs. Never ask the user what the repository can tell you. Use the words the
+   glossary already defines, and treat existing ADRs as settled: if a question would overturn
+   one, say so in its body, name the ADR, and make it `careful`. If the user mentioned
    documents that are not in the repo (a PRD, notes, a design export), tell them they can
    drop those files on the page; they reach you with the next Send (see `docs` below).
 3. Patch round 1: one to three independent questions (see Interview method), any `terms`,
@@ -103,6 +105,38 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <t
    order, in one turn, with **one** patch at the end whose `agent.handled` is the last seq.
 3. Start the page as in Start step 4 but **without `--open`**: the server reuses its last
    port, so a tab the user still has open reconnects by itself. Then Start step 5.
+
+## Repo docs: glossary and ADRs
+
+A grill leaves two lasting records in the user's repo (both on by default; the user can
+switch either off on the page, or you can pass `--no-glossary` / `--no-adr` to `new`).
+`state.record` says which are on. Always write them **with the commands below**, never by
+hand, so the format is the same for every agent and each write is logged in `state.written`.
+
+- **Glossary, as soon as a term settles.** When the user accepts or uses a word for a
+  concept, or answers a question that defines one, add it to `terms` in your patch and, in
+  the same turn, run `node $SKILL/bin/grill.mjs glossary --session <session>`. It merges the
+  grill's terms into `GLOSSARY.md` at the project root inside a managed block, never touches
+  terms defined by hand elsewhere in the file, and prints what it added, updated or skipped.
+  A definition is one or two sentences saying what the thing *is*; no implementation detail
+  and no spec prose. Put rejected synonyms in `avoid`.
+- **ADR, only for durable decisions.** When a question with `durable: true` is answered
+  (hard to reverse, surprising without context, a real trade-off), run in the same turn:
+
+  ```sh
+  node $SKILL/bin/grill.mjs adr --session <session> --q q4 --file - <<'GRILL'
+  { "context": "Why this came up, in two to four sentences, with facts from the code and docs.",
+    "why": "Why the chosen option wins, naming what it gives up.",
+    "rejected": { "B": "Lost because …", "C": "Lost because …" },
+    "consequences": "What becomes easier, what becomes harder, and what to watch." }
+  GRILL
+  ```
+
+  It writes `docs/adr/NNNN-<slug>.md` with the decision, a ratings table and your prose. If a
+  question is reopened and decided again, run it again: the same file is rewritten. If a new
+  decision replaces an existing ADR, pass `"supersedes": "0003"` and edit that old ADR's
+  status line to `Superseded by NNNN`. Few ADRs is normal; routine choices never get one.
+- If the user switches one off mid-grill, stop writing it; never delete what was written.
 
 ## A send is user input
 
@@ -146,6 +180,9 @@ errors) are status only.
      - if a document contradicts an answered question, reopen that question with a quote from
        the document in its thread, as for visual feedback.
      If `note` is present it is the user's instruction for how to use the documents.
+   - `record`: the user switched repo docs on or off. Patch `record` with the values given
+     (`{"record": {"glossary": false}}`). If one was switched on, catch up now: run
+     `glossary`, and `adr` for every answered durable question that has no ADR yet.
    - `finish`: do everything else first, then Finish.
 3. If an answer changes the recommendation of a still-open question, give it the new `rec`
    and `updated: true`. Set `updated: false` once it is answered.
@@ -187,7 +224,8 @@ Walk the design tree branch by branch, resolving dependencies in order.
   `multi: true` and recommend a set with `rec.options: ["A","C"]`. Never use it to dodge a
   real trade-off, and never add an "all of the above" option.
 - **Vocabulary.** Keep `terms` up to date as words settle: `term`, a one-sentence `def`, and
-  `avoid` (words not to use). Use the terms consistently from then on.
+  `avoid` (words not to use). Use the terms consistently from then on, and write them to the
+  glossary as they settle (see Repo docs).
 - **Durable decisions.** Set `durable: true` when a decision is hard to reverse, surprising
   without context, and a real trade-off. It decides where the decision goes in the doc.
 - **Stop when the tree is walked.** Do not pad with filler questions.
@@ -225,10 +263,11 @@ reconcile. Each draw brings the visual up to date with every current decision.
 
 On a `finish` action, or when the user says finish:
 
-1. Write the design doc to `doc`, relative to the project root. It must stand on its own for
+1. If repo docs are on, run `glossary` once more, and `adr` for any answered durable question
+   that still has none. Then write the design doc to `doc`, relative to the project root. It must stand on its own for
    a reader who never saw the grill. In order: a one-paragraph **Summary**; **Terms** (with
    Avoid lists); **Why** (the problem, in the user's words); **Locked decisions** (every
-   `durable` question: the decision in bold, a ratings table with options as rows and axes as
+   `durable` question, linking its ADR from `state.written` when there is one: the decision in bold, a ratings table with options as rows and axes as
    columns written as words, then each rejected option and why it lost); **Routine choices**
    (one bullet per other answered question); **Verified facts** (what you established by
    reading rather than asking); **Sources** (each uploaded document by name with its summary,
@@ -268,6 +307,8 @@ On a `finish` action, or when the user says finish:
   "note": "short sentence shown above the question",
   "axes": [{ "key": "ux", "name": "User experience" }],              // optional
   "terms": [{ "term": "Round", "def": "…", "avoid": ["batch"] }],
+  "record": { "glossary": true, "adr": true },                  // which repo docs to write
+  "written": [{ "path": "docs/adr/0004-guest-checkout.md", "kind": "glossary|adr", "q": "q1", "number": 4, "title": "…", "at": "ISO" }],  // logged by the commands
   "docs": [{ "id": "d1", "name": "PRD.docx", "status": "read|partial|unreadable", "summary": "…" }],  // keyed by id
   "questions": [{
     "id": "q7", "round": 3, "deps": ["q2"], "title": "…", "body": "…", "refs": ["d1", "src/app.ts"],
@@ -297,5 +338,6 @@ A send line (`events.jsonl`, and `serve`'s stdout):
   { "type": "docs", "ids": ["d1"], "note": "optional", "files": [
     { "id": "d1", "name": "PRD.docx", "kind": "docx|pdf|text|image|other", "size": 48211,
       "path": "/abs/session/uploads/d1-PRD.docx", "text": "/abs/session/uploads/d1-PRD.docx.txt", "chars": 18230, "note": "…" } ] },
+  { "type": "record", "glossary": true, "adr": false },
   { "type": "visualize" }, { "type": "visual-feedback", "text": "…" }, { "type": "finish" } ] }
 ```

@@ -12,8 +12,6 @@ It is small on purpose: one Node CLI, one page, no dependencies and no build ste
 with any agent that reads `SKILL.md` and has a shell, including **Claude Code** and
 **GitHub Copilot**.
 
-> Status: early. Writing `GLOSSARY.md` and ADRs as you go is next on the roadmap.
-
 ## Install
 
 Put this folder where your agent looks for skills, named `grill-me-ui`. A symlink keeps
@@ -65,6 +63,9 @@ The agent reads your code and docs first, then opens the page and prints its URL
   Markdown, text, code, Word (`.docx`), PDF (text extracted when `pdftotext` is installed)
   and images, up to 25 MB each. They go to the agent with your next Send; it reads them,
   summarises each under **Sources**, and tags the questions they inform.
+- **Repo docs**: as terms settle the agent adds them to `GLOSSARY.md`, and each durable
+  decision (hard to reverse, surprising, a real trade-off) gets an ADR in `docs/adr/`. Both
+  are written by the skill's own commands, listed on the page, and can be switched off there.
 - **Discuss** any question in the right-hand panel. The note goes with your next Send.
 - **Defer** or **Reopen** a question at any time.
 - **Explore deeper** asks the agent for a pros and cons table of that question's options,
@@ -111,6 +112,8 @@ node bin/grill.mjs url      --session DIR [--timeout S]
 node bin/grill.mjs patch    --session DIR [--file P]          (patch on stdin by default)
 node bin/grill.mjs wait     --session DIR [--after N] [--timeout S]   (exit 3 on timeout)
 node bin/grill.mjs pending  --session DIR
+node bin/grill.mjs glossary --session DIR [--path P]
+node bin/grill.mjs adr      --session DIR --q ID [--file P|-]   (JSON: context, why, rejected, consequences)
 node bin/grill.mjs sessions [--all]
 node bin/grill.mjs stop     --session DIR
 ```
