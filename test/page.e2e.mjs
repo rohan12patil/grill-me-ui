@@ -156,6 +156,37 @@ try {
   await page.click("#mode-toggle");
   assert.deepEqual(await mode(), ["indigo", "light dark"]);
 
+  // The divider resizes the discussion panel, and the width survives a reload.
+  await page.setViewportSize({ width: 1400, height: 800 });
+  const sideW = () => page.evaluate(() => Math.round(document.querySelector("#side").getBoundingClientRect().width));
+  assert.equal(await sideW(), 360);
+  const box = await page.locator("#split").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 140, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await sideW(), 500);
+  await page.focus("#split");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await sideW(), 476);
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForSelector(".opt");
+  assert.equal(await sideW(), 476);
+  await page.dblclick("#split");
+  assert.equal(await sideW(), 360);
+
+  // Sources folds away and stays folded after a reload.
+  assert.equal(await page.isVisible("#sources .fold-body"), true);
+  await page.click("#sources summary");
+  assert.equal(await page.isVisible("#sources .fold-body"), false);
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForSelector(".opt");
+  assert.equal(await page.isVisible("#sources .fold-body"), false);
+  await page.click("#sources summary");
+  assert.equal(await page.isVisible("#sources .fold-body"), true);
+
   // No Trusted Types or CSP violations.
   const violations = await page.evaluate(() => window.__cspViolations || 0);
   assert.equal(violations, 0);

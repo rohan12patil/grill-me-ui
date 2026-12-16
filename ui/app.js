@@ -278,9 +278,9 @@ function renderSources() {
       ${read?.summary ? `<span class="summary">${md(read.summary)}</span>` : ""}</div>`;
   });
   for (const n of uploading.filter((x) => !x.q)) items.push(`<div class="doc"><span class="name">${esc(n.name)}</span><span class="meta">Uploading…</span></div>`);
-  el.innerHTML = trusted(`<h2 id="sources-h" class="round-h">Sources</h2>
+  el.innerHTML = trusted(fold("sources", "Sources", items.length, `
     ${items.join("") || '<p class="hint">Drop files anywhere, or use <b>Add docs</b>, to give the agent your specs, notes or designs.</p>'}
-    ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`);
+    ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`));
 }
 
 // What this grill writes into the repo, and what it has written so far.
@@ -291,11 +291,26 @@ function renderRecords() {
   const written = (S.written || [])
     .map((w) => `<li><span class="k">${w.kind === "adr" ? `ADR ${String(w.number ?? "").padStart(4, "0")}` : "Glossary"}</span><code>${esc(w.path)}</code></li>`)
     .join("");
-  setRecords(`<h2 id="records-h" class="round-h">Repo docs</h2>
+  setRecords(fold("records", "Repo docs", (S.written || []).length, `
     <label class="toggle"><input type="checkbox" data-record="glossary" ${want.glossary ? "checked" : ""} ${locked}> Glossary <code>GLOSSARY.md</code></label>
     <label class="toggle"><input type="checkbox" data-record="adr" ${want.adr ? "checked" : ""} ${locked}> Decision records <code>docs/adr/</code></label>
-    ${written ? `<ul class="written" aria-label="Written so far">${written}</ul>` : '<p class="hint">Settled terms and big decisions are written here as you go.</p>'}`);
+    ${written ? `<ul class="written" aria-label="Written so far">${written}</ul>` : '<p class="hint">Settled terms and big decisions are written here as you go.</p>'}`));
 }
+
+// A collapsible rail section. Open by default; the choice is kept in drafts.fold.
+function fold(name, title, count, body) {
+  const open = drafts.fold?.[name] !== false;
+  return `<details class="fold" data-fold="${name}" ${open ? "open" : ""}>
+    <summary><h2 id="${name}-h" class="round-h">${title}${count ? ` <span class="count">${count}</span>` : ""}</h2></summary>
+    <div class="fold-body">${body}</div></details>`;
+}
+// toggle does not bubble, so listen in the capture phase.
+document.addEventListener("toggle", (e) => {
+  const name = e.target.dataset?.fold;
+  if (!name || (drafts.fold?.[name] !== false) === e.target.open) return;
+  drafts.fold = { ...drafts.fold, [name]: e.target.open };
+  saveDrafts();
+}, true);
 const setRecords = (h) => {
   $("#records").innerHTML = trusted(h);
 };
@@ -823,6 +838,52 @@ function cycleMode() {
 }
 systemDark.addEventListener("change", labelModeButton);
 labelModeButton();
+
+// ---------- resizable discussion panel ----------
+// Drag the divider, or focus it and use the arrow keys (Home/End for the limits).
+// Double-click resets. The width is remembered across grills in prefs.
+
+const split = $("#split");
+const SIDE_DEFAULT = 360;
+const SIDE_MIN = 280;
+const sideMax = () => Math.max(SIDE_MIN, Math.min(900, innerWidth - 260 - 420));
+let sideWidth = SIDE_DEFAULT;
+function setSide(px, save = false) {
+  sideWidth = Math.round(Math.min(sideMax(), Math.max(SIDE_MIN, px)));
+  document.documentElement.style.setProperty("--side-w", `${sideWidth}px`);
+  split.setAttribute("aria-valuenow", String(sideWidth));
+  split.setAttribute("aria-valuemin", String(SIDE_MIN));
+  split.setAttribute("aria-valuemax", String(sideMax()));
+  split.setAttribute("aria-valuetext", `${sideWidth} pixels`);
+  if (save) api("/api/prefs", { method: "PUT", body: JSON.stringify({ side: sideWidth }) }).catch(() => {});
+}
+setSide(Number(document.documentElement.dataset.side) || SIDE_DEFAULT);
+split.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  split.setPointerCapture(e.pointerId);
+  split.classList.add("dragging");
+});
+split.addEventListener("pointermove", (e) => {
+  if (split.hasPointerCapture(e.pointerId)) setSide(split.parentElement.getBoundingClientRect().right - e.clientX);
+});
+const endDrag = (e) => {
+  if (!split.classList.contains("dragging")) return;
+  if (split.hasPointerCapture(e.pointerId)) split.releasePointerCapture(e.pointerId);
+  split.classList.remove("dragging");
+  setSide(sideWidth, true);
+};
+split.addEventListener("pointerup", endDrag);
+split.addEventListener("pointercancel", endDrag);
+split.addEventListener("dblclick", () => setSide(SIDE_DEFAULT, true));
+split.addEventListener("keydown", (e) => {
+  const step = e.shiftKey ? 80 : 24;
+  const next = { ArrowLeft: sideWidth + step, ArrowRight: sideWidth - step, Home: sideMax(), End: SIDE_MIN }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  setSide(next, true);
+});
+addEventListener("resize", () => setSide(sideWidth));
 
 // ---------- polling ----------
 
