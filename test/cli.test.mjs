@@ -38,12 +38,18 @@ test("serve reports an already running server instead of starting another", () =
 
 test("requests with a foreign Host header are refused", async () => {
   const u = new URL(url);
-  const res = await new Promise((resolve) => {
-    import("node:http").then(({ default: http }) =>
-      http.get({ host: "127.0.0.1", port: u.port, path: "/api/state", headers: { host: "evil.example" } }, resolve),
+  const { default: http } = await import("node:http");
+  const status = await new Promise((resolve, reject) => {
+    const req = http.get(
+      { host: "127.0.0.1", port: u.port, path: "/api/state", headers: { host: "evil.example", connection: "close" }, agent: false },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      },
     );
+    req.on("error", reject);
   });
-  assert.equal(res.statusCode, 403);
+  assert.equal(status, 403);
 });
 
 test("cross-origin sends are refused", async () => {
