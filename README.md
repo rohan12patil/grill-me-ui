@@ -15,19 +15,38 @@ GitHub Copilot CLI.
 
 ## Install
 
-You need Node 20 or newer. Clone the repo, then link it into the folder where your agent
-looks for skills, under the name `grill-me-ui`. With a link, `git pull` updates the skill.
+You need Node 20 or newer. One command installs the skill for your user account, so it
+works in every project and adds nothing to your repos:
+
+```sh
+npx skills add rohan12patil/grill-me-ui -g
+```
+
+It asks which agents to install for (Claude Code, GitHub Copilot, Codex, Cursor and others)
+and copies only the skill's own files. This installer needs Node 22.20 or newer. To update or
+remove the skill later, run `npx skills update grill-me-ui` or `npx skills remove grill-me-ui`.
+
+With the GitHub CLI instead:
+
+```sh
+gh skill install rohan12patil/grill-me-ui grill-me-ui --agent claude-code --scope user
+gh skill install rohan12patil/grill-me-ui grill-me-ui --agent github-copilot --scope user
+```
+
+The first time the skill runs, your agent asks permission to run `node` (see Permissions
+below). Then start a grill with `/grill-me-ui <topic>`.
+
+### Install by hand
+
+The skill is the `skills/grill-me-ui/` folder of this repo. Clone the repo and link that
+folder into your agent's skills folder, under the name `grill-me-ui`. With a link,
+`git pull` updates the skill.
 
 ```sh
 git clone https://github.com/rohan12patil/grill-me-ui ~/src/grill-me-ui
-
-mkdir -p ~/.claude/skills ~/.copilot/skills ~/.agents/skills
-# Claude Code
-ln -s ~/src/grill-me-ui ~/.claude/skills/grill-me-ui
-# GitHub Copilot (CLI, VS Code, JetBrains)
-ln -s ~/src/grill-me-ui ~/.copilot/skills/grill-me-ui
-# Codex, Cursor and others that read the shared folder
-ln -s ~/src/grill-me-ui ~/.agents/skills/grill-me-ui
+mkdir -p ~/.claude/skills ~/.copilot/skills
+ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.claude/skills/grill-me-ui    # Claude Code
+ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.copilot/skills/grill-me-ui   # GitHub Copilot
 ```
 
 On Windows, use a junction in PowerShell. It works like a link and needs no admin rights:
@@ -35,14 +54,12 @@ On Windows, use a junction in PowerShell. It works like a link and needs no admi
 ```powershell
 git clone https://github.com/rohan12patil/grill-me-ui $HOME\src\grill-me-ui
 New-Item -ItemType Directory -Force $HOME\.claude\skills, $HOME\.copilot\skills | Out-Null
-# Claude Code
-New-Item -ItemType Junction -Path $HOME\.claude\skills\grill-me-ui -Target $HOME\src\grill-me-ui
-# GitHub Copilot
-New-Item -ItemType Junction -Path $HOME\.copilot\skills\grill-me-ui -Target $HOME\src\grill-me-ui
+New-Item -ItemType Junction -Path $HOME\.claude\skills\grill-me-ui -Target $HOME\src\grill-me-ui\skills\grill-me-ui
+New-Item -ItemType Junction -Path $HOME\.copilot\skills\grill-me-ui -Target $HOME\src\grill-me-ui\skills\grill-me-ui
 ```
 
-To use it in one repository only, put it in that repo's `.claude/skills/`, `.github/skills/`
-or `.agents/skills/` folder. Copilot CLI reads all three, and Claude Code reads
+To use it in one repository only, put the folder in that repo's `.claude/skills/`,
+`.github/skills/` or `.agents/skills/`. Copilot CLI reads all three, and Claude Code reads
 `.claude/skills/`. In Copilot CLI, `/skills list` shows whether it found the skill.
 
 ### Permissions
@@ -60,11 +77,12 @@ Sessions are stored in `~/.grill-me-ui/`.
 | Agent | User folder | Project folder | Start a grill |
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/grill-me-ui <topic>` |
-| GitHub Copilot | `~/.copilot/skills/` | `.github/skills/` | `/grill-me-ui <topic>` in Copilot CLI, or "grill me ui: <topic>" in chat |
+| GitHub Copilot | `~/.copilot/skills/` or `~/.agents/skills/` | `.github/skills/` | `/grill-me-ui <topic>` in Copilot CLI, or "grill me ui: <topic>" in chat |
 | Codex | `~/.agents/skills/` | `.agents/skills/` | `$grill-me-ui <topic>` |
 | Anything else that reads `SKILL.md` | its skills folder | | "grill me ui: <topic>" |
 
-Name the folder exactly `grill-me-ui`. Agents match it against the `name` in `SKILL.md`.
+If you install by hand, name the folder exactly `grill-me-ui`. Agents match it against the
+`name` in `SKILL.md`.
 
 ## Try it without an agent
 
@@ -150,6 +168,8 @@ Sessions are stored outside your repo, in `~/.grill-me-ui/sessions/<project>/<id
 short-lived patch files, and that folder ignores itself in git.
 
 ### Commands
+
+The CLI is `bin/grill.mjs` inside the skill folder. The agent runs it; you rarely need to.
 
 ```
 node bin/grill.mjs new      --topic T [--intent I] [--doc P] [--no-glossary] [--no-adr]
