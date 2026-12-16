@@ -547,6 +547,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (t.id === "theme-toggle") return toggleTheme();
+  if (t.dataset.stylePick) return pickStyle(t.dataset.stylePick);
 });
 
 $("#dialog").addEventListener("close", async () => {
@@ -625,6 +626,20 @@ function toggleTheme() {
   schemeMeta.content = stored ?? "light dark";
   api("/api/prefs", { method: "PUT", body: JSON.stringify({ theme: stored }) }).catch(() => {});
 }
+
+// ---------- style (Indigo or Terminal) ----------
+// The server writes the saved style into <html data-style> before first paint.
+
+function syncStyleButtons() {
+  for (const b of document.querySelectorAll("[data-style-pick]"))
+    b.setAttribute("aria-pressed", String(b.dataset.stylePick === document.documentElement.dataset.style));
+}
+function pickStyle(style) {
+  document.documentElement.dataset.style = style;
+  syncStyleButtons();
+  api("/api/prefs", { method: "PUT", body: JSON.stringify({ style }) }).catch(() => {});
+}
+syncStyleButtons();
 
 // ---------- polling ----------
 

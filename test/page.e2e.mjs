@@ -97,6 +97,16 @@ try {
   await page.click("#theme-toggle");
   assert.equal(await page.getAttribute('meta[name="color-scheme"]', "content"), "light dark");
 
+  // Style switch: Indigo by default, Terminal on click, remembered by the server.
+  assert.equal(await page.getAttribute("html", "data-style"), "indigo");
+  await page.click('[data-style-pick="terminal"]');
+  assert.equal(await page.getAttribute('[data-style-pick="terminal"]', "aria-pressed"), "true");
+  await page.waitForTimeout(300);
+  await page.reload();
+  await page.waitForSelector(".opt");
+  assert.equal(await page.getAttribute("html", "data-style"), "terminal");
+  assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /monospace|Mono|Menlo|Consolas/);
+
   // No Trusted Types or CSP violations.
   const violations = await page.evaluate(() => window.__cspViolations || 0);
   assert.equal(violations, 0);

@@ -68,7 +68,7 @@ Each question carries an **importance level** (Skim, Check, Decide carefully, Yo
 rating chips for user experience, correctness, risk and running cost, so you know where to
 spend your attention.
 
-The theme button cycles **system → light → dark** and is remembered across grills.
+Two styles, **Indigo** (default) and **Terminal** (monospace, lime on near-black), switch from the header. The sun/moon button flips light and dark; flipping back to your system's scheme follows the system again. Both choices are remembered across grills and applied before the first paint.
 
 To pick an unfinished grill back up: `/grill-me-ui resume`. Anything you sent while the agent
 was away is replayed.
