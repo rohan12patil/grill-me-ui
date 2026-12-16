@@ -788,7 +788,7 @@ document.addEventListener("drop", (e) => {
 
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const schemeMeta = document.querySelector('meta[name="color-scheme"]');
-const STYLE_NAMES = { indigo: "Indigo", terminal: "Terminal" };
+const STYLE_NAMES = { indigo: "Default", terminal: "Terminal" };
 const MODES = [
   ["indigo", "light"],
   ["indigo", "dark"],

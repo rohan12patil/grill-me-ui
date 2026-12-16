@@ -144,7 +144,7 @@ try {
   assert.deepEqual(await mode(), ["terminal", "light dark"]);
   await page.click("#mode-toggle");
   assert.deepEqual(await mode(), ["terminal", "dark"]);
-  assert.match(await page.getAttribute("#mode-toggle", "aria-label"), /Terminal, dark\. Switch to Indigo, light/);
+  assert.match(await page.getAttribute("#mode-toggle", "aria-label"), /Terminal, dark\. Switch to Default, light/);
   await page.waitForTimeout(300);
   const raw = await (await fetch(url)).text();
   assert.match(raw, /<meta name="color-scheme" content="dark">/);

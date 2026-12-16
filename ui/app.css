@@ -106,7 +106,8 @@ button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; s
 :root:has(> head > meta[name="color-scheme"][content="dark"]) .mode { & .i-light { display: none; } & .i-dark { display: block; } }
 :root:has(> head > meta[name="color-scheme"][content="light"]) .mode { & .i-dark { display: none; } & .i-light { display: block; } }
 .mode .s-terminal { display: none; }
-:root[data-style="terminal"] .mode { & .s-indigo { display: none; } & .s-terminal { display: inline; } }
+:root[data-style="terminal"] .mode .s-terminal { display: inline; }
+:root:not([data-style="terminal"]) .mode { padding: 6px 9px; }
 
 textarea {
   font: inherit; color: var(--ink); background: var(--panel); width: 100%; resize: vertical;
