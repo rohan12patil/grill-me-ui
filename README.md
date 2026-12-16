@@ -43,6 +43,14 @@ On Windows, copy the folder instead of linking it, or use `mklink /D`.
 The folder name must be exactly `grill-me-ui`, because agents match it against the `name`
 in `SKILL.md`.
 
+## Try it without an agent
+
+```sh
+npm run demo
+```
+
+This opens a sample grill in your browser with a scripted stand-in for the agent, so you can click through every feature. Press Ctrl+C to stop it.
+
 ## Use
 
 ```

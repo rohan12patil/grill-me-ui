@@ -9,6 +9,7 @@
   "bin": { "grill-me-ui": "bin/grill.mjs" },
   "scripts": {
     "test": "node --test test/state.test.mjs test/cli.test.mjs",
-    "test:e2e": "node test/page.e2e.mjs"
+    "test:e2e": "node test/page.e2e.mjs",
+    "demo": "node bin/demo.mjs"
   }
 }

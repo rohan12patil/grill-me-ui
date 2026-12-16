@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+// `npm run demo`: a sample grill with a scripted stand-in for the agent, so the
+// page can be tried without Claude Code or Copilot. Stop it with Ctrl+C.
+import { spawn } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createSession, patchSession, readEvents, readState, runningServer } from "../lib/session.mjs";
+import { sleep } from "../lib/util.mjs";
+
+process.env.GRILL_ME_HOME ||= path.join(os.tmpdir(), "grill-me-ui-demo");
+fs.rmSync(path.join(process.env.GRILL_ME_HOME, "sessions"), { recursive: true, force: true });
+
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "grill.mjs");
+const { session } = createSession({
+  topic: "Checkout redesign",
+  intent: "Cut cart abandonment on mobile without losing account sign-ups.",
+  cwd: os.tmpdir(),
+});
+
+patchSession(session, {
+  agent: { status: "waiting" },
+  terms: [{ term: "Guest checkout", def: "Paying without creating an account first.", avoid: ["anonymous order"] }],
+  questions: [
+    {
+      id: "q1", round: 1, title: "Where should guest checkout live?",
+      body: "Today every shopper must sign in before paying. `CheckoutPage.tsx` shows the sign-in form as step one, and analytics show 38% of mobile carts drop there.",
+      level: "careful", levelReason: "high stakes, close call", durable: true,
+      options: [
+        { k: "A", text: "Make guest checkout the first step, with sign-in as an option", ratings: { ux: "good", correct: "good", risk: "mixed", cost: "good" } },
+        { k: "B", text: "Keep sign-in first, add a **Continue as guest** link under it", ratings: { ux: "mixed", correct: "good", risk: "good", cost: "good" } },
+        { k: "C", text: "Ask for email only, and offer an account after payment", ratings: { ux: "good", correct: "mixed", risk: "mixed", cost: "good" } },
+      ],
+      rec: { option: "A", why: "Most drop-off happens at the sign-in wall, and A removes it for everyone. Its weakest axis is risk: fewer shoppers will create accounts, which a post-purchase prompt can win back." },
+    },
+    {
+      id: "q2", round: 1, title: "Which payment methods at launch?", multi: true,
+      level: "check", levelReason: "high stakes, clear answer",
+      options: [
+        { k: "A", text: "Card", ratings: { ux: "good", correct: "good", risk: "good", cost: "good" } },
+        { k: "B", text: "Apple Pay and Google Pay", ratings: { ux: "good", correct: "good", risk: "good", cost: "mixed" } },
+        { k: "C", text: "PayPal", ratings: { ux: "mixed", correct: "good", risk: "mixed", cost: "poor" } },
+      ],
+      rec: { options: ["A", "B"], why: "Card and wallets cover about 90% of orders. PayPal's fees make it the weakest on cost." },
+    },
+    {
+      id: "q3", round: 1, title: "Primary button copy", level: "yours", levelReason: "wording",
+      options: [{ k: "A", text: "Pay now" }, { k: "B", text: "Place order" }],
+      rec: { option: "B", why: "It reads as the last step without sounding like a charge happens on tap." },
+    },
+  ],
+});
+
+const serve = spawn(process.execPath, [CLI, "serve", "--session", session, "--open"], { stdio: ["ignore", "pipe", "inherit"] });
+serve.stdout.on("data", (b) => {
+  for (const line of b.toString().split("\n").filter(Boolean)) {
+    const ev = JSON.parse(line);
+    if (ev.type === "ready") console.log(`\n  grill-me-ui demo: ${ev.url}\n  (a scripted agent answers; Ctrl+C to stop)\n`);
+  }
+});
+const stop = () => {
+  serve.kill();
+  process.exit(0);
+};
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+
+// The stand-in agent: records answers, replies in threads, explores, adds a round.
+let nextId = 4;
+for (;;) {
+  await sleep(400);
+  if (!runningServer(session) && serve.exitCode !== null) break;
+  const state = readState(session);
+  const ev = readEvents(session).find((e) => e.seq > state.agent.handled);
+  if (!ev) continue;
+  patchSession(session, { agent: { status: "working" } });
+  await sleep(900);
+  const questions = [];
+  let finished = null;
+  for (const a of ev.actions) {
+    if (a.type === "answer") questions.push({ id: a.q, status: "answered", updated: false, answer: { kind: a.kind, option: a.option, options: a.options, text: a.text } });
+    else if (a.type === "thread")
+      questions.push({ id: a.q, thread: [{ who: "user", text: a.text, at: ev.at }, { who: "agent", text: "This is the demo agent. A real agent answers here with reasoning about your project." }] });
+    else if (a.type === "defer") questions.push({ id: a.q, status: "deferred" });
+    else if (a.type === "reopen") questions.push({ id: a.q, status: "reopened", answer: null });
+    else if (a.type === "explore") {
+      const q = state.questions.find((x) => x.id === a.q);
+      questions.push({ id: a.q, explore: { rows: q.options.map((o) => ({ option: o.k, pros: [`${o.k} is simple to explain`, "Fits the current flow"], cons: ["Demo data: a real agent is specific here"] })) } });
+    } else if (a.type === "finish") finished = { doc: state.doc };
+  }
+  const round = Math.max(...state.questions.map((q) => q.round)) + 1;
+  if (!finished && round <= 3 && ev.actions.some((a) => a.type === "answer")) {
+    questions.push({
+      id: `q${nextId++}`, round, title: `Round ${round}: how should we measure success?`,
+      body: "Follow-up questions arrive as you answer.", level: "skim", levelReason: "low stakes",
+      options: [{ k: "A", text: "Checkout completion rate", ratings: { ux: "na", correct: "good", risk: "good", cost: "good" } }, { k: "B", text: "Revenue per visit", ratings: { ux: "na", correct: "mixed", risk: "mixed", cost: "good" } }],
+      rec: { option: "A", why: "It measures exactly what the change targets." },
+    });
+  }
+  patchSession(session, { agent: { status: "waiting", handled: ev.seq }, questions, ...(finished ? { finished } : {}) });
+}
