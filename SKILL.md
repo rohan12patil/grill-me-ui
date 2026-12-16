@@ -73,6 +73,10 @@ GRILL
 '@ | node "<skill>/bin/grill.mjs" patch --session "<session>"
 ```
 
+In PowerShell the closing `'@` must start its own line; anywhere else the command is
+malformed (some agents report that as "permission denied"). PowerShell has no `<<`
+heredoc, so for `adr` use `--file` or the same here-string piped into `adr … --file -`.
+
 A good patch prints one line
 (`{"ok":true,"questions":9,"open":2,"handled":6,"bytes":18234}`); a bad one exits non-zero
 with the reason and changes nothing, so fix it and run it again.
