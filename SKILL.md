@@ -1,6 +1,6 @@
 ---
 name: grill-me-ui
-description: Grill the user about a plan, design or workflow on a local browser page instead of the terminal. Questions arrive as cards with options, a recommendation and ratings; the user answers in any order, discusses each one in its own thread, and ships everything with one Send. Ends with a design doc. Use when the user says "grill me ui", "grill with ui", invokes /grill-me-ui with a topic, or says "/grill-me-ui resume".
+description: Interview the user about a plan, design or workflow on a local web page instead of in the chat. Each question is a card with options, a recommendation and ratings. The user answers in any order, can discuss or attach files to any question, and sends a batch of answers at once. Settled terms go to GLOSSARY.md, lasting decisions become ADRs, and the grill ends with a design doc. Use when the user says "grill me ui" or "grill with ui", runs /grill-me-ui with a topic, or runs "/grill-me-ui resume".
 argument-hint: "[topic | resume]"
 license: MIT
 ---

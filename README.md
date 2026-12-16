@@ -1,21 +1,22 @@
 # grill-me-ui
 
-An agent skill that moves a **grilling interview** out of the chat and onto a local browser
-page. Your coding agent asks its questions as cards, each with lettered options, a
-recommendation and a quick rating of every option. You answer in any order, discuss any one
-question in its own thread, and press **Send to agent** to ship everything you staged as one
-turn. When every branch is settled, the agent writes a design doc you can build from.
+A grilling interview is when your coding agent questions you about a plan, one decision at a
+time, until nothing is left vague. This skill moves that interview out of the chat and onto a
+page in your browser. Each question arrives as a card with lettered options, the agent's
+recommendation and a rating for every option. You can answer in any order and talk through
+any question in its own thread. **Send to agent** sends everything you've staged in one go.
+At the end, the agent writes a design doc you can build from.
 
 ![A grill in progress: a question card with a recommended option, rating chips, and the discussion panel](docs/screenshot.png)
 
-It is small on purpose: one Node CLI, one page, no dependencies and no build step. It works
-with any agent that reads `SKILL.md` and has a shell, including **Claude Code** and
-**GitHub Copilot**.
+The skill is one Node CLI and one page, with no dependencies and no build step. Any agent
+that reads `SKILL.md` and has a shell can run it. It has been tested in Claude Code and
+GitHub Copilot CLI.
 
 ## Install
 
-Put this folder where your agent looks for skills, named `grill-me-ui`. A symlink keeps
-`git pull` as the way to update. Node 20 or newer is the only requirement.
+You need Node 20 or newer. Clone the repo, then link it into the folder where your agent
+looks for skills, under the name `grill-me-ui`. With a link, `git pull` updates the skill.
 
 ```sh
 git clone https://github.com/rohan12patil/grill-me-ui ~/src/grill-me-ui
@@ -29,7 +30,7 @@ ln -s ~/src/grill-me-ui ~/.copilot/skills/grill-me-ui
 ln -s ~/src/grill-me-ui ~/.agents/skills/grill-me-ui
 ```
 
-On Windows (PowerShell), a junction does the same job and needs no admin rights:
+On Windows, use a junction in PowerShell. It works like a link and needs no admin rights:
 
 ```powershell
 git clone https://github.com/rohan12patil/grill-me-ui $HOME\src\grill-me-ui
@@ -40,17 +41,20 @@ New-Item -ItemType Junction -Path $HOME\.claude\skills\grill-me-ui -Target $HOME
 New-Item -ItemType Junction -Path $HOME\.copilot\skills\grill-me-ui -Target $HOME\src\grill-me-ui
 ```
 
-To share it with one repository instead, put it in that repo's `.claude/skills/`,
-`.github/skills/` or `.agents/skills/` folder. Copilot CLI reads all three; Claude Code reads
-`.claude/skills/`. In Copilot CLI, `/skills list` confirms the skill was found.
+To use it in one repository only, put it in that repo's `.claude/skills/`, `.github/skills/`
+or `.agents/skills/` folder. Copilot CLI reads all three, and Claude Code reads
+`.claude/skills/`. In Copilot CLI, `/skills list` shows whether it found the skill.
 
-**Permissions.** The skill runs `node` on its own CLI and writes patch files into
-`<project>/.grill-me-ui/`. Sessions live in `~/.grill-me-ui/`.
-- Claude Code: allow `Bash(node:*)` and file edits in the project. For headless runs, use
+### Permissions
+
+The skill runs `node` on its own CLI and writes small patch files to `<project>/.grill-me-ui/`.
+Sessions are stored in `~/.grill-me-ui/`.
+
+- Claude Code: allow `Bash(node:*)` and file edits in the project. A headless run looks like
   `claude -p "/grill-me-ui <topic>" --allowedTools "Bash(node:*)" Read Write Edit Glob Grep`.
 - Copilot CLI: allow `shell(node:*)` and `write`. A headless run (`copilot -p`) also needs
   `--add-dir` for the skill folder and for `~/.grill-me-ui`. On Windows, Copilot CLI runs
-  commands in PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. Install it with
+  commands in PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. You can install it with
   `winget install --id Microsoft.PowerShell --source winget`.
 
 | Agent | User folder | Project folder | Start a grill |
@@ -60,8 +64,7 @@ To share it with one repository instead, put it in that repo's `.claude/skills/`
 | Codex | `~/.agents/skills/` | `.agents/skills/` | `$grill-me-ui <topic>` |
 | Anything else that reads `SKILL.md` | its skills folder | | "grill me ui: <topic>" |
 
-The folder name must be exactly `grill-me-ui`, because agents match it against the `name`
-in `SKILL.md`.
+Name the folder exactly `grill-me-ui`. Agents match it against the `name` in `SKILL.md`.
 
 ## Try it without an agent
 
@@ -69,7 +72,8 @@ in `SKILL.md`.
 npm run demo
 ```
 
-This opens a sample grill in your browser with a scripted stand-in for the agent, so you can click through every feature. Press Ctrl+C to stop it.
+This opens a sample grill in your browser. A script plays the agent, so you can try every
+feature without one. Press Ctrl+C to stop it.
 
 ## Use
 
@@ -77,40 +81,53 @@ This opens a sample grill in your browser with a scripted stand-in for the agent
 /grill-me-ui <the plan, feature or workflow you want grilled>
 ```
 
-The agent reads your code and docs first, then opens the page and prints its URL.
+The agent reads your code and docs before it asks anything. Then it opens the page and prints
+its URL.
 
-- **Answer** by clicking an option (the recommended one is outlined) or writing your own
-  answer and pressing **Stage text**. Keys `A`–`D` pick an option, `J`/`K` move between
+- **Answer:** click an option, or type your own answer and press **Stage text**. The
+  recommended option has an outline. Keys `A` to `D` pick an option, and `J`/`K` move between
   questions.
-- **Add docs** by dropping files anywhere on the page or with the **Add docs** button:
-  Markdown, text, code, Word (`.docx`), PDF (text extracted when `pdftotext` is installed)
-  and images, up to 25 MB each. They go to the agent with your next Send; it reads them,
-  summarises each under **Sources**, and tags the questions they inform.
-- **Repo docs**: as terms settle the agent adds them to `GLOSSARY.md`, and each durable
-  decision (hard to reverse, surprising, a real trade-off) gets an ADR in `docs/adr/`. Both
-  are written by the skill's own commands, listed on the page, and can be switched off there.
-  Several grills in one project share them: ADR numbers carry on, the glossary merges, and a
-  decision that overturns an earlier ADR marks that one "superseded by" the new one. ADRs use
-  the [MADR](https://adr.github.io/madr/) layout, and `docs/adr/README.md` indexes them with
-  their status so later agents know which decisions are binding.
-- **Discuss** any question in the right-hand panel. The note goes with your next Send.
+- **Add docs:** drop files anywhere on the page, or use the **Add docs** button. It takes
+  Markdown, text, code, Word (`.docx`), PDF and images, up to 25 MB each. PDF text needs
+  `pdftotext` installed. The files go to the agent with your next Send. It summarises each one
+  under **Sources** and tags the questions it affects. You can also attach a file to one
+  question from its discussion panel.
+- **Discuss:** the right-hand panel holds a thread for each question. Your note goes with the
+  next Send. Drag the divider to make the panel wider.
 - **Defer** or **Reopen** a question at any time.
-- **Explore deeper** asks the agent for a pros and cons table of that question's options,
-  right away.
-- **Visualize** asks for one picture of the design so far: a clickable prototype for a UI,
-  a diagram for anything else. Leave feedback beside it and it is redrawn.
-- **Send to agent** (Ctrl/⌘ + Enter) ships everything staged as one turn. Staged work
-  survives a reload.
-- **Finish grill** has the agent write the design doc (default `docs/<date>-<topic>-design.md`, so every grill keeps its own).
+- **Explore deeper:** the agent replies right away with pros and cons for each option.
+- **Visualize:** the agent draws one picture of the design so far. For a UI that's a clickable
+  prototype, and for anything else a diagram. Leave feedback beside it and the agent redraws it.
+- **Send to agent** (Ctrl/⌘ + Enter) sends everything you've staged. Staged work survives a
+  reload.
+- **Finish grill:** the agent writes the design doc, by default
+  `docs/<date>-<topic>-design.md`, so each grill keeps its own.
 
-Each question carries an **importance level** (Skim, Check, Decide carefully, Your call) and
-rating chips for user experience, correctness, risk and running cost, so you know where to
-spend your attention.
+Each question has an importance level (Skim, Check, Decide carefully or Your call) and a rating
+for user experience, correctness, risk and running cost, so you can see where your attention matters most.
 
-Two styles, the default indigo look and **Terminal** (monospace, lime on near-black), each in light and dark. One button at the right end of the header cycles through all four: default light, default dark, Terminal light, Terminal dark. The button shows only a sun or moon; hover it to see the current style. When the scheme matches your system's, the page follows the system again. The choice is remembered across grills and applied before the first paint.
+To pick up an unfinished grill, run `/grill-me-ui resume`. Anything you sent while the agent
+was away gets replayed.
 
-To pick an unfinished grill back up: `/grill-me-ui resume`. Anything you sent while the agent
-was away is replayed.
+### Glossary and decision records
+
+As terms settle, the agent adds them to `GLOSSARY.md`. When you settle a decision that is hard
+to reverse or a real trade-off, it writes an Architecture Decision Record (ADR) in
+`docs/adr/`, in the [MADR](https://adr.github.io/madr/) layout. `docs/adr/README.md` lists
+every ADR with its status, so later grills and coding agents know which decisions still hold.
+You can switch either record off under **Repo docs** on the page.
+
+When you run several grills in one project, they share these files. ADR numbers carry on from
+the last one and new terms merge into the glossary. If a later decision overturns an earlier
+ADR, the old ADR is marked "superseded by" the new one, with a link both ways.
+
+### Looks
+
+There are two styles, each in light and dark: the default indigo one in Noto Sans, and
+Terminal, which uses Roboto Mono with lime on near-black. The button at the right end of the
+header cycles through all four, and hovering over it shows the current one. The page
+remembers your choice. If the light or dark setting matches your system's, the page follows
+the system again.
 
 ## How it works
 
@@ -119,38 +136,40 @@ agent ── patch ──▶ state.json ──poll──▶ page
 agent ◀── serve stdout / wait ── events.jsonl ◀── Send ── page
 ```
 
-The agent owns `state.json` and changes it only through `grill.mjs patch`, sending just what
-changed; the page owns `events.jsonl` and appends one line per Send. Nobody writes the
+The agent owns `state.json` and changes it only through `grill.mjs patch`, which sends just
+what changed. The page owns `events.jsonl` and adds one line per Send. Neither writes to the
 other's file.
 
-- **Claude Code** runs `serve` under its persistent Monitor, so each Send wakes it.
-- **Copilot and other agents** run `serve --detach` and loop on `wait`, which returns the
-  moment a Send lands.
+- Claude Code runs `serve` under its persistent Monitor, so each Send wakes it.
+- Copilot and other agents run `serve --detach` and loop on `wait`, which returns as soon as a
+  Send arrives.
 
-Sessions live outside your repo, in `~/.grill-me-ui/sessions/<project>/<id>/` (override with
-`GRILL_ME_HOME`), so there is nothing to gitignore.
+Sessions are stored outside your repo, in `~/.grill-me-ui/sessions/<project>/<id>/`. Set
+`GRILL_ME_HOME` to move them. Inside the project, the skill only uses `.grill-me-ui/` for
+short-lived patch files, and that folder ignores itself in git.
 
 ### Commands
 
 ```
-node bin/grill.mjs new      --topic T [--intent I] [--doc P]
+node bin/grill.mjs new      --topic T [--intent I] [--doc P] [--no-glossary] [--no-adr]
 node bin/grill.mjs serve    --session DIR [--port N] [--open] [--detach]
 node bin/grill.mjs url      --session DIR [--timeout S]
-node bin/grill.mjs patch    --session DIR [--file P]          (patch on stdin by default)
+node bin/grill.mjs patch    --session DIR [--file P]          (stdin when --file is left out)
 node bin/grill.mjs wait     --session DIR [--after N] [--timeout S]   (exit 3 on timeout)
 node bin/grill.mjs pending  --session DIR
 node bin/grill.mjs glossary --session DIR [--path P]
-node bin/grill.mjs adr      --session DIR --q ID [--file P|-]   (JSON: context, why, rejected, consequences)
+node bin/grill.mjs adr      --session DIR --q ID [--file P|-] [--supersedes N[,N]]
 node bin/grill.mjs sessions [--all]
 node bin/grill.mjs stop     --session DIR
 ```
 
 ### Security
 
-The server listens on `127.0.0.1` only and answers only requests whose `Host` is a loopback
-name with its port, which blocks DNS rebinding. Writes from another origin are refused. The
-page runs under a strict Content Security Policy, and the agent's visual is served with
-`sandbox allow-scripts`, so its scripts cannot read the session or send to the agent.
+The server listens on `127.0.0.1` only. It answers a request only when its `Host` is a
+loopback name with the server's port, which blocks DNS rebinding, and it refuses writes from
+other origins. The page runs under a strict Content Security Policy. The agent's visual is
+served with `sandbox allow-scripts`, so its scripts can't read the session or send anything to
+the agent. Fonts are bundled, so the page makes no outside requests.
 
 ## Development
 
