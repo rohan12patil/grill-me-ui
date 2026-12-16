@@ -7,10 +7,9 @@ recommendation and a rating for every option. You can answer in any order and ta
 any question in its own thread. **Send to agent** sends everything you've staged in one go.
 At the end, the agent writes a design doc you can build from.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img alt="A grill in progress: a question card with a recommended option, rating chips, and the discussion panel" src="docs/screenshot.png">
-</picture>
+![A grill in progress in the light theme: a question card with a recommended option, rating chips, and the discussion panel](docs/screenshot.png)
+
+![The same grill in the dark theme](docs/screenshot-dark.png)
 
 The skill is one Node CLI and one page, with no dependencies and no build step. Any agent
 that reads `SKILL.md` and has a shell can run it. It has been tested in Claude Code and
