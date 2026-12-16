@@ -77,6 +77,7 @@ for (;;) {
   patchSession(session, { agent: { status: "working" } });
   await sleep(900);
   const questions = [];
+  const docs = [];
   let finished = null;
   for (const a of ev.actions) {
     if (a.type === "answer") questions.push({ id: a.q, status: "answered", updated: false, answer: { kind: a.kind, option: a.option, options: a.options, text: a.text } });
@@ -87,6 +88,10 @@ for (;;) {
     else if (a.type === "explore") {
       const q = state.questions.find((x) => x.id === a.q);
       questions.push({ id: a.q, explore: { rows: q.options.map((o) => ({ option: o.k, pros: [`${o.k} is simple to explain`, "Fits the current flow"], cons: ["Demo data: a real agent is specific here"] })) } });
+    } else if (a.type === "docs") {
+      for (const f of a.files)
+        docs.push({ id: f.id, name: f.name, status: f.text ? "read" : "unreadable", summary: f.text ? `Demo agent read ${f.chars.toLocaleString()} characters. A real agent summarises what it settles.` : "Demo agent cannot open this kind of file." });
+      questions.push({ id: "q1", refs: a.files.map((f) => f.id) });
     } else if (a.type === "finish") finished = { doc: state.doc };
   }
   const round = Math.max(...state.questions.map((q) => q.round)) + 1;
@@ -98,5 +103,5 @@ for (;;) {
       rec: { option: "A", why: "It measures exactly what the change targets." },
     });
   }
-  patchSession(session, { agent: { status: "waiting", handled: ev.seq }, questions, ...(finished ? { finished } : {}) });
+  patchSession(session, { agent: { status: "waiting", handled: ev.seq }, questions, ...(docs.length ? { docs } : {}), ...(finished ? { finished } : {}) });
 }

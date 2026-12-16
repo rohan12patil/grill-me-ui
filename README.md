@@ -12,8 +12,7 @@ It is small on purpose: one Node CLI, one page, no dependencies and no build ste
 with any agent that reads `SKILL.md` and has a shell, including **Claude Code** and
 **GitHub Copilot**.
 
-> Status: early. Uploading your own documents into a grill, and writing `GLOSSARY.md` and
-> ADRs as you go, are next on the roadmap.
+> Status: early. Writing `GLOSSARY.md` and ADRs as you go is next on the roadmap.
 
 ## Install
 
@@ -62,6 +61,10 @@ The agent reads your code and docs first, then opens the page and prints its URL
 - **Answer** by clicking an option (the recommended one is outlined) or writing your own
   answer and pressing **Stage text**. Keys `A`–`D` pick an option, `J`/`K` move between
   questions.
+- **Add docs** by dropping files anywhere on the page or with the **Add docs** button:
+  Markdown, text, code, Word (`.docx`), PDF (text extracted when `pdftotext` is installed)
+  and images, up to 25 MB each. They go to the agent with your next Send; it reads them,
+  summarises each under **Sources**, and tags the questions they inform.
 - **Discuss** any question in the right-hand panel. The note goes with your next Send.
 - **Defer** or **Reopen** a question at any time.
 - **Explore deeper** asks the agent for a pros and cons table of that question's options,

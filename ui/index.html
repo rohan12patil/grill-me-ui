@@ -21,6 +21,7 @@
     </div>
     <div class="top-actions">
       <span id="agent-status" class="pill" role="status" aria-live="polite"></span>
+      <label class="btn ghost file-btn">Add docs<input id="file-input" class="visually-hidden" type="file" multiple></label>
       <button id="btn-terms" class="ghost" type="button" aria-haspopup="dialog" hidden>Glossary</button>
       <button id="btn-levels" class="ghost" type="button" aria-haspopup="dialog" hidden>Levels</button>
       <button id="btn-visual" class="ghost" type="button">Visualize</button>
@@ -38,7 +39,10 @@
   </header>
 
   <div class="layout">
-    <nav id="nav" aria-label="Questions"></nav>
+    <div class="rail">
+      <nav id="nav" aria-label="Questions"></nav>
+      <section id="sources" aria-labelledby="sources-h"></section>
+    </div>
     <main id="main">
       <p id="note" class="note" hidden></p>
       <section id="visual-view" hidden aria-label="Visual"></section>
@@ -55,6 +59,9 @@
       <button id="btn-send" class="primary" type="button" disabled>Send to agent</button>
     </div>
   </footer>
+
+  <div id="dropzone" hidden aria-hidden="true"><div>Drop files to add them to this grill<small>Markdown, text, code, Word (.docx), PDF and images · up to 25 MB each</small></div></div>
+  <div id="upload-status" class="visually-hidden" role="status" aria-live="polite"></div>
 
   <dialog id="dialog" aria-labelledby="dialog-title" closedby="any">
     <form method="dialog">

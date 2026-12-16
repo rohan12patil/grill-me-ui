@@ -61,6 +61,7 @@ Merge rules:
   `options`, `thread`, `durable` and `updated` get defaults. Ids are case-sensitive: `q7`.
 - `thread` (on a question or on `visual`) and `visual.queued` **append**: list only new items.
 - `terms` is keyed by `term` (case-insensitive); a known term is replaced whole.
+- `docs` is keyed by `id`; a known id merges one level.
 - Anything else (`note`, `intent`, `doc`, `axes`, `finished`, …) is replaced whole.
 
 **Do not write timestamps.** The server stamps `agent.since` (when you set `agent.status`),
@@ -77,7 +78,9 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <t
    The doc defaults to `docs/<topic-slug>-design.md`. Keep the printed `session` folder.
 2. **Ground yourself before asking anything.** Read what already answers questions: the code
    that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
-   design docs. Never ask the user what the repository can tell you.
+   design docs. Never ask the user what the repository can tell you. If the user mentioned
+   documents that are not in the repo (a PRD, notes, a design export), tell them they can
+   drop those files on the page; they reach you with the next Send (see `docs` below).
 3. Patch round 1: one to three independent questions (see Interview method), any `terms`,
    and `"agent": { "status": "waiting" }`.
 4. Start the page:
@@ -127,6 +130,22 @@ errors) are status only.
      with the change. If the note contradicts an answered question, do not change the answer:
      reopen that question, quote the note in its thread, set `rec` to what the note implies and
      `updated: true`.
+   - `docs`: the user uploaded documents. Handle this **first**, before the other actions,
+     because what is in them can change your answers. Each entry of `files` has an absolute
+     `path` (the original) and `text` (a plain-text copy, or `null` when none could be made).
+     Read `text` when it exists; otherwise open `path` if your tools can read that kind of file
+     (images, PDFs), and say so if they cannot. Then:
+     - record each one in `docs`: `{"id":"d1","name":"…","status":"read|partial|unreadable",
+       "summary":"one sentence on what it is and what it settles"}`. Use `partial` when you
+       only read part (a long file, an image you could not fully interpret).
+     - treat the documents like the codebase: drop or rewrite open questions they already
+       answer, update recommendations they change (`updated: true`), and mention what you
+       found in the next question's body. Never re-ask what a document settles.
+     - add `refs: ["d1"]` to every question that draws on a document, so the page shows
+       which source it is based on. `refs` may also hold repo paths (`"src/checkout.ts"`).
+     - if a document contradicts an answered question, reopen that question with a quote from
+       the document in its thread, as for visual feedback.
+     If `note` is present it is the user's instruction for how to use the documents.
    - `finish`: do everything else first, then Finish.
 3. If an answer changes the recommendation of a still-open question, give it the new `rec`
    and `updated: true`. Set `updated: false` once it is answered.
@@ -146,8 +165,8 @@ Walk the design tree branch by branch, resolving dependencies in order.
 - **Frontier rounds.** Ask a question only once everything it depends on is settled. A round
   is the current frontier: up to three questions when they are independent, one when not.
   Record `deps`.
-- **Explore before asking.** If the code or the docs can answer it, look, and mention what
-  you found in the next question's body.
+- **Explore before asking.** If the code, the repo's docs or an uploaded document can answer
+  it, look, and mention what you found in the next question's body (with `refs`).
 - **Shape of a question.** `title`; `body` saying what hangs on it; two to four lettered
   `options`; `rec` with the recommended option and a one-paragraph `why` that names the
   trade-off. With no sensible options, use `options: []` and `rec.text`.
@@ -212,7 +231,8 @@ On a `finish` action, or when the user says finish:
    `durable` question: the decision in bold, a ratings table with options as rows and axes as
    columns written as words, then each rejected option and why it lost); **Routine choices**
    (one bullet per other answered question); **Verified facts** (what you established by
-   reading rather than asking); **Risks**; **Deferred** (and what would reopen each); **Open
+   reading rather than asking); **Sources** (each uploaded document by name with its summary,
+   and the repo files you relied on); **Risks**; **Deferred** (and what would reopen each); **Open
    threads**.
 2. If a visual exists, make sure it matches every answer (redraw once if not), then copy it
    to `docs/<slug>-visual.html` next to the doc and link it from the summary.
@@ -248,8 +268,9 @@ On a `finish` action, or when the user says finish:
   "note": "short sentence shown above the question",
   "axes": [{ "key": "ux", "name": "User experience" }],              // optional
   "terms": [{ "term": "Round", "def": "…", "avoid": ["batch"] }],
+  "docs": [{ "id": "d1", "name": "PRD.docx", "status": "read|partial|unreadable", "summary": "…" }],  // keyed by id
   "questions": [{
-    "id": "q7", "round": 3, "deps": ["q2"], "title": "…", "body": "…",
+    "id": "q7", "round": 3, "deps": ["q2"], "title": "…", "body": "…", "refs": ["d1", "src/app.ts"],
     "level": "skim|check|careful|yours", "levelReason": "high stakes, close call",
     "options": [{ "k": "A", "text": "…", "ratings": { "ux": "good|mixed|poor|na" } }],
     "multi": false,
@@ -273,5 +294,8 @@ A send line (`events.jsonl`, and `serve`'s stdout):
   { "q": "q4", "type": "answer", "kind": "option", "options": ["A", "C"] },
   { "q": "q5", "type": "thread", "text": "…" },
   { "q": "q6", "type": "defer" }, { "q": "q2", "type": "reopen" }, { "q": "q8", "type": "explore" },
+  { "type": "docs", "ids": ["d1"], "note": "optional", "files": [
+    { "id": "d1", "name": "PRD.docx", "kind": "docx|pdf|text|image|other", "size": 48211,
+      "path": "/abs/session/uploads/d1-PRD.docx", "text": "/abs/session/uploads/d1-PRD.docx.txt", "chars": 18230, "note": "…" } ] },
   { "type": "visualize" }, { "type": "visual-feedback", "text": "…" }, { "type": "finish" } ] }
 ```

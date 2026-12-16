@@ -82,6 +82,30 @@ try {
   }));
   await page.waitForSelector(".procon >> text=fragile");
 
+  // Upload with the button, and by dropping a file on the page.
+  await page.setInputFiles("#file-input", { name: "PRD.md", mimeType: "text/markdown", buffer: Buffer.from("# PRD\nGuests pay first.") });
+  await page.waitForSelector("#sources >> text=PRD.md");
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["a,b\n1,2"], "data.csv", { type: "text/csv" }));
+    for (const type of ["dragenter", "dragover", "drop"]) document.body.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true }));
+  });
+  await page.waitForSelector("#sources >> text=data.csv");
+  assert.equal(await page.isHidden("#dropzone"), true);
+  assert.match(await page.textContent("#staged-summary"), /2 docs/);
+  await page.click("#btn-send");
+  const up = JSON.parse(cli(["wait", "--session", session, "--after", String(ex.seq), "--timeout", "5"]));
+  assert.equal(up.actions[0].type, "docs");
+  assert.deepEqual(up.actions[0].files.map((f) => f.name), ["PRD.md", "data.csv"]);
+  cli(["patch", "--session", session], JSON.stringify({
+    agent: { status: "waiting", handled: up.seq },
+    docs: [{ id: "d1", name: "PRD.md", status: "read", summary: "Says guests pay before sign-in." }],
+    questions: [{ id: "q3", refs: ["d1"] }],
+  }));
+  await page.waitForSelector("#sources >> text=Says guests pay before sign-in.");
+  await page.click('.item[data-q="q3"]');
+  await page.waitForSelector(".refs >> text=PRD.md");
+
   // Theme toggle: flips to the opposite of what is shown, persists via the server,
   // and the saved scheme is in the HTML before any script runs.
   await page.emulateMedia({ colorScheme: "light" });

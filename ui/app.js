@@ -19,9 +19,11 @@ const ttPolicy = window.trustedTypes?.createPolicy("grill", { createHTML: (s) =>
 const trusted = (s) => (ttPolicy ? ttPolicy.createHTML(s) : s);
 
 let S = null; // last state from the server
-let meta = { seq: 0, listener: { listening: true }, hasVisual: false };
+let meta = { seq: 0, listener: { listening: true }, hasVisual: false, uploads: [], sentUploads: [] };
+let uploading = []; // names being uploaded right now
+let uploadError = "";
 let stateText = "";
-let drafts = { selected: null, staged: {}, texts: {}, notes: {}, visualNote: "", view: "questions" };
+let drafts = { selected: null, staged: {}, texts: {}, notes: {}, visualNote: "", view: "questions", docs: [] };
 let lastSent = null; // { seq, qs: Set }
 let sendError = "";
 let finishing = false;
@@ -86,6 +88,8 @@ function buildActions() {
     const note = (drafts.notes[q.id] || "").trim();
     if (note) actions.push({ q: q.id, type: "thread", text: note });
   }
+  const docIds = (drafts.docs || []).filter((id) => meta.uploads.some((u) => u.id === id) && !meta.sentUploads.includes(id));
+  if (docIds.length) actions.unshift({ type: "docs", ids: docIds });
   const vn = (drafts.visualNote || "").trim();
   if (vn && S?.visual) actions.push({ type: "visual-feedback", text: vn });
   return actions;
@@ -137,6 +141,7 @@ async function sendAll(extra = []) {
     drafts.staged = {};
     drafts.notes = {};
     drafts.visualNote = "";
+    drafts.docs = [];
     saveDrafts();
     render();
   }
@@ -156,6 +161,7 @@ function render() {
   renderNav();
   renderMain();
   renderSide();
+  renderSources();
   renderFooter();
 
   if (focusKey) {
@@ -206,6 +212,7 @@ function renderHeader() {
     vb.disabled = !!S.finished;
   }
   $("#btn-finish").hidden = !!S.finished;
+  document.querySelector(".file-btn").hidden = !!S.finished;
 }
 
 function markFor(q) {
@@ -237,6 +244,30 @@ function renderNav() {
       <span class="t">${md(q.title)}${lvl}</span></button>`;
   }
   nav.innerHTML = trusted(html);
+}
+
+function fmtSize(n) {
+  return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+}
+
+function renderSources() {
+  const el = $("#sources");
+  const notes = new Map((S.docs || []).map((d) => [d.id, d]));
+  const items = meta.uploads.map((u) => {
+    const read = notes.get(u.id);
+    const sent = meta.sentUploads.includes(u.id);
+    const [cls, label] = read
+      ? read.status === "unreadable" ? ["error", "Could not read"] : ["read", read.status === "partial" ? "Partly read" : "Read"]
+      : sent ? ["sent", "Sent"] : ["staged", "Staged"];
+    return `<div class="doc"><span class="name">${esc(u.name)}</span>
+      ${!sent ? `<button type="button" data-remove-doc="${esc(u.id)}" aria-label="Remove ${esc(u.name)}">×</button>` : ""}
+      <span class="meta"><span class="state ${cls}">${label}</span> · ${fmtSize(u.size)}${u.text ? "" : " · original only"}</span>
+      ${read?.summary ? `<span class="summary">${md(read.summary)}</span>` : ""}</div>`;
+  });
+  for (const n of uploading) items.push(`<div class="doc"><span class="name">${esc(n)}</span><span class="meta">Uploading…</span></div>`);
+  el.innerHTML = trusted(`<h2 id="sources-h" class="round-h">Sources</h2>
+    ${items.join("") || '<p class="hint">Drop files anywhere, or use <b>Add docs</b>, to give the agent your specs, notes or designs.</p>'}
+    ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`);
 }
 
 function chips(o) {
@@ -320,13 +351,17 @@ function renderMain() {
 
   const recText = !q.options.length && q.rec?.text ? `<p class="why"><b class="lead">Recommendation:</b> ${md(q.rec.text)}</p>` : "";
   const why = q.rec?.why ? `<p class="why"><b class="lead">Why:</b> ${md(q.rec.why)}</p>` : "";
+  const docName = (r) => meta.uploads.find((u) => u.id === r)?.name;
+  const refs = q.refs?.length
+    ? `<p class="refs">Based on ${q.refs.map((r) => (docName(r) ? `<span class="ref">${esc(docName(r))}</span>` : `<code>${esc(r)}</code>`)).join(" ")}</p>`
+    : "";
   const deps = q.deps?.length ? `<p class="deps">Builds on ${q.deps.map((d) => `<code>${esc(d)}</code>`).join(", ")}</p>` : "";
   const textStaged = st?.type === "answer" && st.kind === "text";
 
   card.innerHTML = trusted(`<div class="card">
     <div class="card-head"><span class="qid">${esc(q.id.toUpperCase())}</span>${level}${badges}</div>
     <h2>${md(q.title)}</h2>
-    ${q.body ? `<p class="body">${md(q.body)}</p>` : ""}${deps}
+    ${q.body ? `<p class="body">${md(q.body)}</p>` : ""}${refs}${deps}
     ${q.options.length ? `<fieldset class="options"><legend class="visually-hidden">${q.multi ? "Pick one or more options" : "Pick one option"}</legend>${opts}</fieldset>` : ""}
     ${recText}${why}
     ${q.status === "answered" && q.answer ? `<p class="answer-line">${esc(answerText(q))}</p>` : ""}
@@ -396,6 +431,8 @@ function renderFooter() {
           ? `${a.q.toUpperCase()} note`
           : a.type === "visual-feedback"
             ? "Visual note"
+            : a.type === "docs"
+              ? `${a.ids.length} doc${a.ids.length > 1 ? "s" : ""}`
             : `${a.q.toUpperCase()} ${a.type}`;
     return `<span class="s">${esc(label)}<button type="button" data-remove="${i}" aria-label="Remove ${esc(label)}">×</button></span>`;
   });
@@ -472,10 +509,23 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const q = byId(drafts.selected);
+  if (t.dataset.removeDoc) {
+    const id = t.dataset.removeDoc;
+    try {
+      await api(`/api/uploads/${id}`, { method: "DELETE" });
+    } catch (err) {
+      uploadError = err.message;
+    }
+    drafts.docs = (drafts.docs || []).filter((x) => x !== id);
+    meta.uploads = meta.uploads.filter((u) => u.id !== id);
+    saveDrafts();
+    return render();
+  }
   if (t.dataset.remove !== undefined) {
     const a = buildActions()[Number(t.dataset.remove)];
     if (!a) return;
-    if (a.type === "thread") delete drafts.notes[a.q];
+    if (a.type === "docs") drafts.docs = [];
+    else if (a.type === "thread") delete drafts.notes[a.q];
     else if (a.type === "visual-feedback") drafts.visualNote = "";
     else delete drafts.staged[a.q];
     saveDrafts();
@@ -606,6 +656,72 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- uploads ----------
+
+const MAX_UPLOAD = 25 * 1024 * 1024;
+
+async function uploadFiles(fileList) {
+  if (!S || S.finished) return;
+  uploadError = "";
+  const files = [...fileList];
+  for (const f of files) {
+    if (f.size > MAX_UPLOAD) {
+      uploadError = `${f.name} is larger than 25 MB.`;
+      continue;
+    }
+    uploading.push(f.name);
+    renderSources();
+    try {
+      const res = await fetch(`/api/uploads?name=${encodeURIComponent(f.name)}`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: f,
+      });
+      const entry = await res.json();
+      if (!res.ok) throw new Error(entry.error || `HTTP ${res.status}`);
+      meta.uploads = [...meta.uploads, entry];
+      drafts.docs = [...(drafts.docs || []), entry.id];
+      $("#upload-status").textContent = `${f.name} added. It goes to the agent with your next Send.`;
+    } catch (err) {
+      uploadError = `${f.name}: ${err.message}`;
+    } finally {
+      uploading = uploading.filter((n) => n !== f.name);
+    }
+  }
+  saveDrafts();
+  render();
+}
+
+$("#file-input").addEventListener("change", (e) => {
+  uploadFiles(e.target.files);
+  e.target.value = "";
+});
+
+// Drag files anywhere on the page. A counter copes with dragenter/leave firing
+// for every child element the pointer crosses.
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+document.addEventListener("dragenter", (e) => {
+  if (!hasFiles(e) || S?.finished) return;
+  dragDepth++;
+  $("#dropzone").hidden = false;
+});
+document.addEventListener("dragover", (e) => {
+  if (hasFiles(e)) e.preventDefault();
+});
+document.addEventListener("dragleave", (e) => {
+  if (!hasFiles(e)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) $("#dropzone").hidden = true;
+});
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $("#dropzone").hidden = true;
+  uploadFiles(e.dataTransfer.files);
+});
+
 // ---------- theme ----------
 // Two-state toggle (Modern Web Guidance, dark-mode-toggle): the button flips to
 // the opposite of what is rendered. If that matches the system preference the
@@ -646,8 +762,9 @@ syncStyleButtons();
 async function poll() {
   try {
     const r = await api("/api/state");
-    meta = { seq: r.seq, listener: r.listener, hasVisual: r.hasVisual };
-    const text = JSON.stringify(r.state);
+    const uploadsChanged = JSON.stringify(r.uploads) + r.sentUploads !== JSON.stringify(meta.uploads) + meta.sentUploads;
+    meta = { seq: r.seq, listener: r.listener, hasVisual: r.hasVisual, uploads: r.uploads || [], sentUploads: r.sentUploads || [] };
+    const text = JSON.stringify(r.state) + (uploadsChanged ? Math.random() : "");
     const changed = text !== stateText;
     stateText = text;
     S = r.state;
@@ -678,7 +795,7 @@ async function poll() {
 
 async function boot() {
   const saved = await api("/api/drafts").catch(() => ({}));
-  drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {} };
+  drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {}, docs: saved.docs || [] };
   poll();
 }
 boot();
