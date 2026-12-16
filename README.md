@@ -20,6 +20,7 @@ Put this folder where your agent looks for skills, named `grill-me-ui`. A symlin
 ```sh
 git clone https://github.com/rohan12patil/grill-me-ui ~/src/grill-me-ui
 
+mkdir -p ~/.claude/skills ~/.copilot/skills ~/.agents/skills
 # Claude Code
 ln -s ~/src/grill-me-ui ~/.claude/skills/grill-me-ui
 # GitHub Copilot (CLI, VS Code, JetBrains)
@@ -28,12 +29,25 @@ ln -s ~/src/grill-me-ui ~/.copilot/skills/grill-me-ui
 ln -s ~/src/grill-me-ui ~/.agents/skills/grill-me-ui
 ```
 
-On Windows, copy the folder instead of linking it, or use `mklink /D`.
+On Windows (PowerShell), a junction does the same job and needs no admin rights:
+
+```powershell
+git clone https://github.com/rohan12patil/grill-me-ui $HOME\src\grill-me-ui
+New-Item -ItemType Directory -Force $HOME\.claude\skills, $HOME\.copilot\skills | Out-Null
+# Claude Code
+New-Item -ItemType Junction -Path $HOME\.claude\skills\grill-me-ui -Target $HOME\src\grill-me-ui
+# GitHub Copilot
+New-Item -ItemType Junction -Path $HOME\.copilot\skills\grill-me-ui -Target $HOME\src\grill-me-ui
+```
+
+To share it with one repository instead, put it in that repo's `.claude/skills/`,
+`.github/skills/` or `.agents/skills/` folder. Copilot CLI reads all three; Claude Code reads
+`.claude/skills/`. In Copilot CLI, `/skills list` confirms the skill was found.
 
 | Agent | User folder | Project folder | Start a grill |
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/grill-me-ui <topic>` |
-| GitHub Copilot | `~/.copilot/skills/` | `.github/skills/` | "grill me ui: <topic>" |
+| GitHub Copilot | `~/.copilot/skills/` | `.github/skills/` | `/grill-me-ui <topic>` in Copilot CLI, or "grill me ui: <topic>" in chat |
 | Codex | `~/.agents/skills/` | `.agents/skills/` | `$grill-me-ui <topic>` |
 | Anything else that reads `SKILL.md` | its skills folder | | "grill me ui: <topic>" |
 

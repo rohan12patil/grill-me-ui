@@ -189,6 +189,7 @@ function renderHeader() {
   $("#topic").textContent = S.topic;
   document.title = `${S.topic} · grill-me-ui`;
   $("#intent").textContent = S.intent || "";
+  $("#intent").title = S.intent || "";
   $("#intent").hidden = !S.intent;
 
   const pill = $("#agent-status");

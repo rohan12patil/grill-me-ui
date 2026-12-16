@@ -1,6 +1,8 @@
 ---
 name: grill-me-ui
 description: Grill the user about a plan, design or workflow on a local browser page instead of the terminal. Questions arrive as cards with options, a recommendation and ratings; the user answers in any order, discusses each one in its own thread, and ships everything with one Send. Ends with a design doc. Use when the user says "grill me ui", "grill with ui", invokes /grill-me-ui with a topic, or says "/grill-me-ui resume".
+argument-hint: "[topic | resume]"
+license: MIT
 ---
 
 # grill-me-ui
@@ -9,8 +11,8 @@ You interview the user, relentlessly and one decision at a time, until you both 
 understanding of the topic. The questions live on a local page; you run the page and react
 to what the user sends from it.
 
-`$SKILL` means the folder that holds this file. Every command is plain Node 20+ with no
-install step: `node $SKILL/bin/grill.mjs <command>`.
+`$SKILL` means the folder that holds this file (in Claude Code, `${CLAUDE_SKILL_DIR}`).
+Every command is plain Node 20+ with no install step: `node $SKILL/bin/grill.mjs <command>`.
 
 ## The two files
 
@@ -47,8 +49,16 @@ node $SKILL/bin/grill.mjs patch --session <session> <<'GRILL'
 GRILL
 ```
 
-Quote the heredoc delimiter so the shell leaves the JSON alone. `--file <path>` reads the
-patch from a file instead. A good patch prints one line
+Quote the heredoc delimiter so the shell leaves the JSON alone. In PowerShell, which has no
+heredoc, pipe a single-quoted here-string instead:
+
+```powershell
+@'
+{ ...only what changed... }
+'@ | node $SKILL/bin/grill.mjs patch --session <session>
+```
+
+`--file <path>` reads the patch from a file instead; `adr --file -` takes stdin the same way. A good patch prints one line
 (`{"ok":true,"questions":9,"open":2,"handled":6,"bytes":18234}`); a bad one exits non-zero
 with the reason and changes nothing, so fix it and run it again.
 
