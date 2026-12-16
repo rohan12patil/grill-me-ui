@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { END, START, writeGlossary } from "../lib/records.mjs";
+import { END, START, withRecordsLock, writeGlossary } from "../lib/records.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "grill-rec-"));
 
@@ -86,7 +86,36 @@ test("adr and glossary commands write into the project and log it", () => {
   const state = JSON.parse(fs.readFileSync(path.join(session, "state.json"), "utf8"));
   assert.deepEqual(state.written.map((w) => w.kind).sort(), ["adr", "glossary"]);
 
+  // A later decision replaces an older ADR: both files link to each other.
+  fs.writeFileSync(path.join(project, "docs/adr/0003-old-way.md"), "# 0003. Old way\n\n- Status: Accepted\n- Date: 2026-01-01\n");
+  const sup = run(["adr", "--session", session, "--q", "q1", "--supersedes", "3"]);
+  assert.equal(sup.status, 0, sup.stderr);
+  assert.deepEqual(JSON.parse(sup.stdout).superseded, [3]);
+  assert.match(fs.readFileSync(path.join(project, r.path), "utf8"), /- Supersedes: \[ADR 0003\]\(0003-old-way\.md\)/);
+  assert.match(fs.readFileSync(path.join(project, "docs/adr/0003-old-way.md"), "utf8"), /- Status: Superseded by \[ADR 0008\]\(0008-where-should-guest-checkout-live\.md\)/);
+  assert.notEqual(run(["adr", "--session", session, "--q", "q1", "--supersedes", "42"]).status, 0, "unknown ADR numbers are refused");
+
   // Switched off: the command refuses.
   run(["patch", "--session", session], JSON.stringify({ record: { adr: false } }));
   assert.notEqual(run(["adr", "--session", session, "--q", "q1"]).status, 0);
+});
+
+test("two grills on one topic get different design doc paths", () => {
+  const project = tmp();
+  const env = { ...process.env, GRILL_ME_HOME: tmp() };
+  const make = () => JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "Checkout"], { env, encoding: "utf8", cwd: project })).doc;
+  const date = new Date().toISOString().slice(0, 10);
+  assert.equal(make(), `docs/${date}-checkout-design.md`);
+  assert.equal(make(), `docs/${date}-checkout-2-design.md`);
+});
+
+test("the records lock lets one writer in at a time and clears stale locks", () => {
+  const project = tmp();
+  const lock = path.join(project, ".grill-me-ui", "records.lock");
+  assert.equal(withRecordsLock(project, () => fs.existsSync(lock)), true);
+  assert.equal(fs.existsSync(lock), false);
+  fs.writeFileSync(lock, "");
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(lock, old, old);
+  assert.equal(withRecordsLock(project, () => "ran"), "ran");
 });

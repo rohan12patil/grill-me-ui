@@ -89,6 +89,8 @@ The agent reads your code and docs first, then opens the page and prints its URL
 - **Repo docs**: as terms settle the agent adds them to `GLOSSARY.md`, and each durable
   decision (hard to reverse, surprising, a real trade-off) gets an ADR in `docs/adr/`. Both
   are written by the skill's own commands, listed on the page, and can be switched off there.
+  Several grills in one project share them: ADR numbers carry on, the glossary merges, and a
+  decision that overturns an earlier ADR marks that one "Superseded by" the new one.
 - **Discuss** any question in the right-hand panel. The note goes with your next Send.
 - **Defer** or **Reopen** a question at any time.
 - **Explore deeper** asks the agent for a pros and cons table of that question's options,
@@ -97,7 +99,7 @@ The agent reads your code and docs first, then opens the page and prints its URL
   a diagram for anything else. Leave feedback beside it and it is redrawn.
 - **Send to agent** (Ctrl/⌘ + Enter) ships everything staged as one turn. Staged work
   survives a reload.
-- **Finish grill** has the agent write the design doc (default `docs/<topic>-design.md`).
+- **Finish grill** has the agent write the design doc (default `docs/<date>-<topic>-design.md`, so every grill keeps its own).
 
 Each question carries an **importance level** (Skim, Check, Decide carefully, Your call) and
 rating chips for user experience, correctness, risk and running cost, so you know where to

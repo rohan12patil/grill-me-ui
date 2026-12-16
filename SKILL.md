@@ -100,7 +100,8 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <t
 
 1. From the project folder:
    `node <skill>/bin/grill.mjs new --topic "<topic>" --intent "<the user's goal, 1-2 sentences>" --doc "<doc path>"`.
-   The doc defaults to `docs/<topic-slug>-design.md`. Keep the printed `session` folder.
+   The doc defaults to `docs/<date>-<topic-slug>-design.md` (with `-2`, `-3` if a grill on
+   the same topic already claimed it), so each grill keeps its own record. Keep the printed `session` folder.
 2. **Ground yourself before asking anything.** Read what already answers questions: the code
    that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
    design docs. Never ask the user what the repository can tell you. Use the words the
@@ -149,18 +150,24 @@ hand, so the format is the same for every agent and each write is logged in `sta
   (hard to reverse, surprising without context, a real trade-off), run in the same turn:
 
   ```sh
-  node <skill>/bin/grill.mjs adr --session <session> --q q4 --file - <<'GRILL'
+  node <skill>/bin/grill.mjs adr --session <session> --q q4 --file <scratch>/adr.json
+  ```
+
+  where `adr.json` (written with your file tool, or passed on stdin with `--file -`) holds:
+
+  ```json
   { "context": "Why this came up, in two to four sentences, with facts from the code and docs.",
     "why": "Why the chosen option wins, naming what it gives up.",
     "rejected": { "B": "Lost because …", "C": "Lost because …" },
     "consequences": "What becomes easier, what becomes harder, and what to watch." }
-  GRILL
   ```
 
   It writes `docs/adr/NNNN-<slug>.md` with the decision, a ratings table and your prose. If a
   question is reopened and decided again, run it again: the same file is rewritten. If a new
-  decision replaces an existing ADR, pass `"supersedes": "0003"` and edit that old ADR's
-  status line to `Superseded by NNNN`. Few ADRs is normal; routine choices never get one.
+  decision replaces an ADR from an earlier grill, add `--supersedes 3` (several: `3,5`): the
+  new ADR links to the old one, and the old one's status becomes "Superseded by" the new one.
+  Never edit or delete an old ADR by hand. Few ADRs is normal; routine choices never get one.
+  Numbering continues across grills, and a lock keeps two grills from taking the same number.
 - If the user switches one off mid-grill, stop writing it; never delete what was written.
 
 ## A send is user input
@@ -335,7 +342,7 @@ Once a finish is queued the page refuses new sends, so nothing arrives while you
 
 ```jsonc
 {
-  "topic": "…", "intent": "…", "doc": "docs/x-design.md", "project": "/abs/path", "created": "ISO",
+  "topic": "…", "intent": "…", "doc": "docs/2026-12-16-x-design.md", "project": "/abs/path", "created": "ISO",
   "agent": { "status": "waiting|working", "since": "ISO", "handled": 3 },
   "note": "short sentence shown above the question",
   "axes": [{ "key": "ux", "name": "User experience" }],              // optional

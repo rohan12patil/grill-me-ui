@@ -35,9 +35,11 @@ const HELP = `grill-me-ui
                                                   block until the next Send (exit 3 on timeout)
   pending  --session DIR                          print Sends the agent has not handled yet
   glossary --session DIR [--path P]               merge the grill's terms into GLOSSARY.md
-  adr      --session DIR --q ID [--file P|-]      write the ADR for an answered durable question
+  adr      --session DIR --q ID [--file P|-] [--supersedes N[,N]]
+                                                  write the ADR for an answered durable question; --supersedes
+                                                  marks earlier ADRs (by number) as superseded by this one
                                                   (P or stdin with -: optional JSON with context, why, consequences,
-                                                  rejected {A: "..."}, status, supersedes)
+                                                  rejected {A: "..."}, status)
   sessions [--all]                                list this project's sessions
   stop     --session DIR                          stop the session's server
 `;
@@ -282,7 +284,7 @@ async function cmdGlossary() {
 }
 
 async function cmdAdr() {
-  const v = args({ session: { type: "string" }, q: { type: "string" }, file: { type: "string" } });
+  const v = args({ session: { type: "string" }, q: { type: "string" }, file: { type: "string" }, supersedes: { type: "string" } });
   const dir = needSession(v);
   if (!v.q) die("--q is required");
   const state = readState(dir);
@@ -297,6 +299,7 @@ async function cmdAdr() {
       die(`--file is not valid JSON: ${err.message}`);
     }
   }
+  if (v.supersedes) extra.supersedes = v.supersedes;
   let r;
   try {
     r = writeAdr(state.project, state, v.q, extra);
