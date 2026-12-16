@@ -22,9 +22,10 @@ works in every project and adds nothing to your repos:
 npx skills add rohan12patil/grill-me-ui -g
 ```
 
-It asks which agents to install for (Claude Code, GitHub Copilot, Codex, Cursor and others)
-and copies only the skill's own files. This installer needs Node 22.20 or newer. To update or
-remove the skill later, run `npx skills update grill-me-ui` or `npx skills remove grill-me-ui`.
+It asks which agents to install for and copies only the skill's own files. To skip the
+question, name the agents: `-a claude-code -a github-copilot -a codex -a gemini-cli -a cursor
+-a opencode`. This installer needs Node 22.20 or newer. To update or remove the skill later,
+run `npx skills update grill-me-ui` or `npx skills remove grill-me-ui`.
 
 With the GitHub CLI instead:
 
@@ -32,6 +33,8 @@ With the GitHub CLI instead:
 gh skill install rohan12patil/grill-me-ui grill-me-ui --agent claude-code --scope user
 gh skill install rohan12patil/grill-me-ui grill-me-ui --agent github-copilot --scope user
 ```
+
+`--agent` also takes `codex`, `gemini-cli`, `cursor`, `opencode` and many others.
 
 The first time the skill runs, your agent asks permission to run `node` (see Permissions
 below). Then start a grill with `/grill-me-ui <topic>`.
@@ -44,23 +47,26 @@ folder into your agent's skills folder, under the name `grill-me-ui`. With a lin
 
 ```sh
 git clone https://github.com/rohan12patil/grill-me-ui ~/src/grill-me-ui
-mkdir -p ~/.claude/skills ~/.copilot/skills
-ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.claude/skills/grill-me-ui    # Claude Code
-ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.copilot/skills/grill-me-ui   # GitHub Copilot
+mkdir -p ~/.claude/skills ~/.agents/skills
+ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.claude/skills/grill-me-ui   # Claude Code
+ln -s ~/src/grill-me-ui/skills/grill-me-ui ~/.agents/skills/grill-me-ui   # Copilot, Codex, Gemini CLI, Cursor, OpenCode
 ```
+
+Most agents other than Claude Code read the shared `~/.agents/skills/` folder, so those two
+links cover every agent in the table below.
 
 On Windows, use a junction in PowerShell. It works like a link and needs no admin rights:
 
 ```powershell
 git clone https://github.com/rohan12patil/grill-me-ui $HOME\src\grill-me-ui
-New-Item -ItemType Directory -Force $HOME\.claude\skills, $HOME\.copilot\skills | Out-Null
+New-Item -ItemType Directory -Force $HOME\.claude\skills, $HOME\.agents\skills | Out-Null
 New-Item -ItemType Junction -Path $HOME\.claude\skills\grill-me-ui -Target $HOME\src\grill-me-ui\skills\grill-me-ui
-New-Item -ItemType Junction -Path $HOME\.copilot\skills\grill-me-ui -Target $HOME\src\grill-me-ui\skills\grill-me-ui
+New-Item -ItemType Junction -Path $HOME\.agents\skills\grill-me-ui -Target $HOME\src\grill-me-ui\skills\grill-me-ui
 ```
 
-To use it in one repository only, put the folder in that repo's `.claude/skills/`,
-`.github/skills/` or `.agents/skills/`. Copilot CLI reads all three, and Claude Code reads
-`.claude/skills/`. In Copilot CLI, `/skills list` shows whether it found the skill.
+To use it in one repository only, put the folder in that repo's skills folder from the table
+below. `.agents/skills/` works for every agent except Claude Code, which reads
+`.claude/skills/`.
 
 ### Permissions
 
@@ -74,12 +80,19 @@ Sessions are stored in `~/.grill-me-ui/`.
   commands in PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. You can install it with
   `winget install --id Microsoft.PowerShell --source winget`.
 
-| Agent | User folder | Project folder | Start a grill |
-|---|---|---|---|
-| Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/grill-me-ui <topic>` |
-| GitHub Copilot | `~/.copilot/skills/` or `~/.agents/skills/` | `.github/skills/` | `/grill-me-ui <topic>` in Copilot CLI, or "grill me ui: <topic>" in chat |
-| Codex | `~/.agents/skills/` | `.agents/skills/` | `$grill-me-ui <topic>` |
-| Anything else that reads `SKILL.md` | its skills folder | | "grill me ui: <topic>" |
+| Agent | User folder | Project folder | Start a grill | Check it installed |
+|---|---|---|---|---|
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/grill-me-ui <topic>` | `/skills` |
+| GitHub Copilot (CLI, VS Code, JetBrains) | `~/.copilot/skills/` or `~/.agents/skills/` | `.github/skills/`, `.claude/skills/` or `.agents/skills/` | `/grill-me-ui <topic>` in Copilot CLI, or "grill me ui: <topic>" in chat | `/skills list` |
+| Codex (CLI, IDE) | `~/.agents/skills/` | `.agents/skills/` | `$grill-me-ui <topic>` | `/skills` |
+| Gemini CLI | `~/.gemini/skills/` or `~/.agents/skills/` | `.gemini/skills/` or `.agents/skills/` | "grill me ui: <topic>", then allow the skill when Gemini asks | `/skills list` |
+| Cursor | `~/.cursor/skills/` or `~/.agents/skills/` | `.cursor/skills/` or `.agents/skills/` | `/grill-me-ui <topic>` in Agent chat | the skills list in settings |
+| OpenCode | `~/.config/opencode/skills/`, `~/.claude/skills/` or `~/.agents/skills/` | `.opencode/skills/`, `.claude/skills/` or `.agents/skills/` | `@grill-me-ui <topic>` or "grill me ui: <topic>" | |
+| Anything else that reads `SKILL.md` | its skills folder | | "grill me ui: <topic>" | |
+
+Every agent needs a shell tool and Node 20 or newer to run the skill. Claude Code listens for
+Sends with its Monitor tool. The others start the page server in the background and wait for
+each Send with `grill.mjs wait`, which `SKILL.md` explains.
 
 If you install by hand, name the folder exactly `grill-me-ui`. Agents match it against the
 `name` in `SKILL.md`.

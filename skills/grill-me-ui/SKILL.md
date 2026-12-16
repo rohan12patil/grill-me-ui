@@ -100,7 +100,8 @@ the `at` of the send it came in.
 
 ## Start
 
-Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <topic>".
+Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>` (Codex), `@grill-me-ui <topic>`
+(OpenCode), or "grill me ui: <topic>" (any agent).
 
 1. From the project folder:
    `node <skill>/bin/grill.mjs new --topic "<topic>" --intent "<the user's goal, 1-2 sentences>" --doc "<doc path>"`.
