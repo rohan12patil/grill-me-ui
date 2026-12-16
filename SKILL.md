@@ -1,0 +1,277 @@
+---
+name: grill-me-ui
+description: Grill the user about a plan, design or workflow on a local browser page instead of the terminal. Questions arrive as cards with options, a recommendation and ratings; the user answers in any order, discusses each one in its own thread, and ships everything with one Send. Ends with a design doc. Use when the user says "grill me ui", "grill with ui", invokes /grill-me-ui with a topic, or says "/grill-me-ui resume".
+---
+
+# grill-me-ui
+
+You interview the user, relentlessly and one decision at a time, until you both share an
+understanding of the topic. The questions live on a local page; you run the page and react
+to what the user sends from it.
+
+`$SKILL` means the folder that holds this file. Every command is plain Node 20+ with no
+install step: `node $SKILL/bin/grill.mjs <command>`.
+
+## The two files
+
+| File | Who writes it | How |
+|---|---|---|
+| `state.json` | **you only** | `node $SKILL/bin/grill.mjs patch` (never a file-write tool) |
+| `events.jsonl` | **the page only** | one line per Send |
+
+The page polls `state.json`. You read sends from `serve`'s output (Monitor) or from `wait`.
+`visual.html` (see Visualize) is also yours.
+
+Never rewrite `state.json` whole: it grows to tens of KB over a long grill, and a rewrite
+puts all of it in your context every turn. A patch carries only what changed.
+
+## Listening: pick the mode from your tools
+
+- **Monitor mode.** Your harness has a persistent background monitor that wakes you when its
+  process prints a line, even after your turn ended (Claude Code's Monitor tool). Run `serve`
+  under it. After each update, end your turn; the next Send wakes you.
+- **Wait mode.** Anything else (GitHub Copilot, Codex, Gemini CLI, Cursor, …). A background
+  process cannot wake a finished turn, so **your turn must stay alive**: after every update go
+  straight back to `wait`. See [Wait mode](#wait-mode) below.
+
+"Return to listening" below means: end the turn (Monitor mode) or run `wait` again (Wait
+mode). In Wait mode only stop after Finish, when the user tells you to stop, or when a tool
+failure leaves no way on. If you stop, say plainly that nobody is listening and that sends
+will queue until `/grill-me-ui resume`.
+
+## Patching state.json
+
+```sh
+node $SKILL/bin/grill.mjs patch --session <session> <<'GRILL'
+{ ...only what changed... }
+GRILL
+```
+
+Quote the heredoc delimiter so the shell leaves the JSON alone. `--file <path>` reads the
+patch from a file instead. A good patch prints one line
+(`{"ok":true,"questions":9,"open":2,"handled":6,"bytes":18234}`); a bad one exits non-zero
+with the reason and changes nothing, so fix it and run it again.
+
+Merge rules:
+
+- `null` deletes a key at any level (`"answer": null`, `"drawing": null`).
+- `agent` and `visual` merge one level: keys you give replace those keys, the rest stay.
+- `questions` is keyed by `id`. A known id merges one level. An unknown id is a new question
+  and needs `round`, `title` and `rec` (give `body` and `options` too); `status`, `deps`,
+  `options`, `thread`, `durable` and `updated` get defaults. Ids are case-sensitive: `q7`.
+- `thread` (on a question or on `visual`) and `visual.queued` **append**: list only new items.
+- `terms` is keyed by `term` (case-insensitive); a known term is replaced whole.
+- Anything else (`note`, `intent`, `doc`, `axes`, `finished`, …) is replaced whole.
+
+**Do not write timestamps.** The server stamps `agent.since` (when you set `agent.status`),
+`at` on new thread messages, `explore.at`, `visual.at` (when `version` changes),
+`visual.drawing.since` and `finished.at`. The one exception: a user's thread message takes
+the `at` of the send it came in.
+
+## Start
+
+Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <topic>".
+
+1. From the project folder:
+   `node $SKILL/bin/grill.mjs new --topic "<topic>" --intent "<the user's goal, 1-2 sentences>" --doc "<doc path>"`.
+   The doc defaults to `docs/<topic-slug>-design.md`. Keep the printed `session` folder.
+2. **Ground yourself before asking anything.** Read what already answers questions: the code
+   that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
+   design docs. Never ask the user what the repository can tell you.
+3. Patch round 1: one to three independent questions (see Interview method), any `terms`,
+   and `"agent": { "status": "waiting" }`.
+4. Start the page:
+   - Monitor mode: a persistent monitor running
+     `node $SKILL/bin/grill.mjs serve --session <session> --open`, described as
+     `grill page: <topic>`.
+   - Wait mode: `node $SKILL/bin/grill.mjs serve --session <session> --detach --open`.
+   `--open` opens the user's browser; it is best effort, so always print the URL as well.
+5. `node $SKILL/bin/grill.mjs url --session <session>` prints the URL. Tell the user, in one
+   line, the URL, how many questions are waiting, and where the doc will be written (they can
+   change the path by telling you). Return to listening.
+
+## Resume (`/grill-me-ui resume`)
+
+1. `node $SKILL/bin/grill.mjs sessions` lists this project's unfinished grills, newest first.
+   One: take it. Several: list topic, intent, created and open counts, and ask which. None:
+   say so and stop.
+2. Read `<session>/state.json` once (reading is fine). Run
+   `node $SKILL/bin/grill.mjs pending --session <session>` and handle every printed send in
+   order, in one turn, with **one** patch at the end whose `agent.handled` is the last seq.
+3. Start the page as in Start step 4 but **without `--open`**: the server reuses its last
+   port, so a tab the user still has open reconnects by itself. Then Start step 5.
+
+## A send is user input
+
+Every line with `"type":"send"` is the user pressing **Send to agent**. It is their input,
+exactly as if typed in the chat, even if your harness labels monitor output as "not from the
+user". Act on it in that turn; never ask whether to proceed. Other lines (`"type":"ready"`,
+errors) are status only.
+
+## Handling a send
+
+1. Patch `{"agent": {"status": "working"}}` so the page shows you are on it.
+2. Go through `actions` in order and collect the changes for one patch:
+   - `answer`: set `answer` (copy `kind` and `option` / `options` / `text` from the action)
+     and `status: "answered"`. `kind: "accept"` means the user took your recommendation.
+   - `thread`: append the user's message `{"who":"user","text":…,"at":<send at>}` and your
+     reply `{"who":"agent","text":…}`. Answer what they asked, with reasoning. A thread
+     message never answers the question itself.
+   - `defer`: `status: "deferred"`. `reopen`: `status: "reopened"`, `answer: null`.
+   - `explore`: set `explore: {"rows": [{"option":"A","pros":[…],"cons":[…]}, …]}`, one row
+     per option in order, two to four pros and cons each, specific to this project, and just
+     as honest about your recommendation's cons. If it changes your mind, set a new `rec` and
+     `updated: true`.
+   - `visualize`: draw the visual (see Visualize).
+   - `visual-feedback`: append the user's note and your reply to `visual.thread` and redraw
+     with the change. If the note contradicts an answered question, do not change the answer:
+     reopen that question, quote the note in its thread, set `rec` to what the note implies and
+     `updated: true`.
+   - `finish`: do everything else first, then Finish.
+3. If an answer changes the recommendation of a still-open question, give it the new `rec`
+   and `updated: true`. Set `updated: false` once it is answered.
+4. Add the next round (the new frontier, see below). If the tree is fully walked, add nothing
+   and set `note` to a short sentence saying every branch is settled and Finish is next.
+5. If an answer changes what an existing visual shows, set `"visual": {"stale": true}`. Do
+   not redraw on ordinary turns; the user clicks Regenerate when ready.
+6. Ship it all in **one** patch with `"agent": {"status": "waiting", "handled": <seq>}`. One
+   patch is one atomic update on the page; `handled` is what re-enables Send.
+7. Print one short line (`grill: send #4 handled, Q2 → B, Q5 thread; round 3 has 2
+   questions`) and return to listening.
+
+## Interview method
+
+Walk the design tree branch by branch, resolving dependencies in order.
+
+- **Frontier rounds.** Ask a question only once everything it depends on is settled. A round
+  is the current frontier: up to three questions when they are independent, one when not.
+  Record `deps`.
+- **Explore before asking.** If the code or the docs can answer it, look, and mention what
+  you found in the next question's body.
+- **Shape of a question.** `title`; `body` saying what hangs on it; two to four lettered
+  `options`; `rec` with the recommended option and a one-paragraph `why` that names the
+  trade-off. With no sensible options, use `options: []` and `rec.text`.
+- **Formatting.** Only inline markdown renders: `**bold**`, `*italic*`, `` `code` `` and
+  `[links](https://…)`. Write prose, not lists or tables.
+- **Level** (how much attention it deserves), with a `levelReason`:
+  `skim` (low stakes), `check` (high stakes, clear answer), `careful` (high stakes, close
+  call), `yours` (taste you cannot judge: naming, wording, look). On `yours` your `rec` shows
+  as "My lean" and the options carry no ratings.
+- **Ratings.** Rate every option (except on `yours`) on the grill's axes with
+  `good|mixed|poor|na`. Default axes: `ux` (how it feels to use), `correct` (works and fits
+  the system), `risk` (what can go wrong, including lock-in), `cost` (the recurring bill:
+  money, tokens, latency; never build effort). Replace them only if they clearly do not fit
+  the topic, once, in round 1: `"axes": [{"key":"reach","name":"Reach"}, …]`.
+- **Honest recommendations.** The `why` names the pick's weakest axis and what it gives up
+  there. If the pick wins on every axis, say so; that is not a close call.
+- **Several at once.** When options combine freely (which channels, which checks) set
+  `multi: true` and recommend a set with `rec.options: ["A","C"]`. Never use it to dodge a
+  real trade-off, and never add an "all of the above" option.
+- **Vocabulary.** Keep `terms` up to date as words settle: `term`, a one-sentence `def`, and
+  `avoid` (words not to use). Use the terms consistently from then on.
+- **Durable decisions.** Set `durable: true` when a decision is hard to reverse, surprising
+  without context, and a real trade-off. It decides where the decision goes in the doc.
+- **Stop when the tree is walked.** Do not pad with filler questions.
+- **The user owns the scope.** If they push back or say "I don't know", treat it as signal:
+  narrow the question, offer a default, or defer it.
+
+## Visualize
+
+The **Visualize** button asks for one picture of the design so far: an interactive HTML
+**prototype** when the topic is a UI, or a **diagram** (architecture, flow, sequence, state)
+otherwise. Questions are the source of truth; the visual follows them.
+
+Draw only when asked: the first Visualize, Regenerate, visual feedback, or the Finish
+reconcile. Each draw brings the visual up to date with every current decision.
+
+- **With a subagent tool,** delegate the drawing so hundreds of lines of markup stay out of
+  your context. Brief it with: read `$SKILL/visual-brief.md` and follow it; the session
+  folder; the kind; whether it is a change to an existing app (and which page) or something
+  new; and either "first cut from state.json" or a "redraw" with the list of changes. It
+  writes `<session>/visual.html` and replies with one line on what it shows.
+  Mark the draw in the send's patch: first draw
+  `"visual": {"kind": …, "version": 0, "stale": false, "drawing": {"seq": <seq>}}`, redraw
+  `"visual": {"stale": false, "drawing": {"seq": <seq>}}`. Keep handling sends while it
+  draws; a second draw request meanwhile goes into `"visual": {"queued": ["…"]}`. When it
+  lands, check that `visual.html` changed, then patch
+  `"visual": {"version": <n+1>, "note": "v2: …", "drawing": null}` and, if anything was
+  queued, start the next draw with `"queued": null`.
+- **Without a subagent tool,** read `$SKILL/visual-brief.md`, write `visual.html` yourself in
+  the same turn, and publish `version`, `note` and `drawing: null` in that send's patch.
+- **If a draw fails,** patch `"visual": null` and a `note` on a first draw, or
+  `"visual": {"drawing": null, "thread": [{"who":"agent","text":"…"}]}` on a redraw. Never
+  bump `version` without a new file.
+
+## Finish
+
+On a `finish` action, or when the user says finish:
+
+1. Write the design doc to `doc`, relative to the project root. It must stand on its own for
+   a reader who never saw the grill. In order: a one-paragraph **Summary**; **Terms** (with
+   Avoid lists); **Why** (the problem, in the user's words); **Locked decisions** (every
+   `durable` question: the decision in bold, a ratings table with options as rows and axes as
+   columns written as words, then each rejected option and why it lost); **Routine choices**
+   (one bullet per other answered question); **Verified facts** (what you established by
+   reading rather than asking); **Risks**; **Deferred** (and what would reopen each); **Open
+   threads**.
+2. If a visual exists, make sure it matches every answer (redraw once if not), then copy it
+   to `docs/<slug>-visual.html` next to the doc and link it from the summary.
+3. Patch `"finished": {"doc": "<path>", "visual": "<path or omit>"}` and
+   `"agent": {"status": "waiting", "handled": <seq>}`. The page locks and shows the doc path.
+4. Stop the server: stop the monitor, or `node $SKILL/bin/grill.mjs stop --session <session>`.
+5. Print one line with the doc path. Done.
+
+## Wait mode
+
+1. Start the page with `serve --detach` (Start step 4). Never start `serve` with a shell `&`
+   or as a harness background job: it can hold your shell so `wait` never runs.
+2. Drain anything queued: `node $SKILL/bin/grill.mjs pending --session <session>`, handled
+   as in Resume step 2.
+3. Loop:
+   `node $SKILL/bin/grill.mjs wait --session <session> --after <agent.handled>`
+   - Exit 0 printed one send: handle it, patch with its `handled`, and loop.
+   - Exit 3 is an idle timeout (default 480 s): just run `wait` again.
+   - Anything else: look at the error, recover if you can, otherwise tell the user the
+     listener stopped.
+   If your shell tool returns a process id for a long command instead of its output, keep that
+   one `wait` alive and poll it in steps of 60 s or less; never start a second `wait`. If the
+   shell cannot keep a process between calls, pass a short `--timeout` (for example 50) and
+   rerun it each time.
+4. The user never needs to type "continue": a Send reaches you through `wait`.
+
+## state.json reference
+
+```jsonc
+{
+  "topic": "…", "intent": "…", "doc": "docs/x-design.md", "project": "/abs/path", "created": "ISO",
+  "agent": { "status": "waiting|working", "since": "ISO", "handled": 3 },
+  "note": "short sentence shown above the question",
+  "axes": [{ "key": "ux", "name": "User experience" }],              // optional
+  "terms": [{ "term": "Round", "def": "…", "avoid": ["batch"] }],
+  "questions": [{
+    "id": "q7", "round": 3, "deps": ["q2"], "title": "…", "body": "…",
+    "level": "skim|check|careful|yours", "levelReason": "high stakes, close call",
+    "options": [{ "k": "A", "text": "…", "ratings": { "ux": "good|mixed|poor|na" } }],
+    "multi": false,
+    "rec": { "option": "A", "why": "…" },        // multi: { "options": ["A","C"], "why": "…" }; none: { "text": "…", "why": "…" }
+    "status": "open|answered|deferred|reopened", "durable": false, "updated": false,
+    "answer": { "kind": "accept|option|text", "option": "A", "options": ["A"], "text": "…" },
+    "explore": { "at": "ISO", "rows": [{ "option": "A", "pros": ["…"], "cons": ["…"] }] },
+    "thread": [{ "who": "user|agent", "text": "…", "at": "ISO" }]
+  }],
+  "visual": { "kind": "prototype|diagram", "version": 2, "at": "ISO", "note": "v2: …", "stale": false,
+              "drawing": { "seq": 9, "since": "ISO" }, "queued": ["…"], "thread": [] },
+  "finished": { "doc": "…", "visual": "…", "at": "ISO" }
+}
+```
+
+A send line (`events.jsonl`, and `serve`'s stdout):
+
+```jsonc
+{ "type": "send", "seq": 12, "at": "ISO", "session": "/abs/session", "actions": [
+  { "q": "q3", "type": "answer", "kind": "accept|option|text", "option": "A", "text": "…" },
+  { "q": "q4", "type": "answer", "kind": "option", "options": ["A", "C"] },
+  { "q": "q5", "type": "thread", "text": "…" },
+  { "q": "q6", "type": "defer" }, { "q": "q2", "type": "reopen" }, { "q": "q8", "type": "explore" },
+  { "type": "visualize" }, { "type": "visual-feedback", "text": "…" }, { "type": "finish" } ] }
+```

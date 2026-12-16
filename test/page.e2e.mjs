@@ -1,0 +1,97 @@
+// Drives the real page in Chromium: stage, reload, send, agent reply, explore.
+// Run: node test/page.e2e.mjs   (needs the `playwright` package resolvable)
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+let chromium;
+try {
+  ({ chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PKG || "playwright"));
+} catch {
+  console.log("skip: playwright is not installed");
+  process.exit(0);
+}
+
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "grill.mjs");
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "grill-e2e-"));
+const env = { ...process.env, GRILL_ME_HOME: HOME };
+const cli = (args, input) => {
+  const r = spawnSync(process.execPath, [CLI, ...args], { env, input, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(r.stderr);
+  return r.stdout;
+};
+
+const session = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "E2E grill", "--intent", "Prove the loop"], { env, encoding: "utf8" })).session;
+cli(["patch", "--session", session], JSON.stringify({
+  agent: { status: "waiting" },
+  questions: [
+    { id: "q1", round: 1, title: "First", level: "check", levelReason: "clear", options: [{ k: "A", text: "Alpha", ratings: { ux: "good" } }, { k: "B", text: "Beta" }], rec: { option: "A", why: "Because." } },
+    { id: "q2", round: 1, title: "Second", options: [{ k: "A", text: "x" }, { k: "B", text: "y" }], rec: { option: "B", why: "y." } },
+  ],
+}));
+const url = JSON.parse(cli(["serve", "--session", session, "--detach", "--port", "0"])).url;
+const browser = await chromium.launch();
+const errors = [];
+try {
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForSelector(".opt");
+
+  // Stage an option and a note, then reload: both survive.
+  await page.click('[data-opt="B"]');
+  await page.fill('[data-key="note:q1"]', "Why not B?");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.waitForSelector(".opt.picked");
+  assert.equal(await page.inputValue('[data-key="note:q1"]'), "Why not B?");
+  assert.match(await page.textContent("#btn-send"), /Send 2/);
+
+  // Send: one event with both actions; the button disables until handled.
+  await page.click("#btn-send");
+  const ev = JSON.parse(cli(["wait", "--session", session, "--after", "0", "--timeout", "5"]));
+  assert.deepEqual(ev.actions.map((a) => a.type), ["answer", "thread"]);
+  assert.equal(ev.actions[0].kind, "option");
+  await page.waitForFunction(() => document.querySelector("#btn-send").disabled);
+
+  // The agent answers: patch with handled, thread reply, and a new round.
+  cli(["patch", "--session", session], JSON.stringify({
+    agent: { status: "waiting", handled: ev.seq },
+    questions: [
+      { id: "q1", status: "answered", answer: { kind: "option", option: "B" }, thread: [{ who: "user", text: "Why not B?", at: ev.at }, { who: "agent", text: "B is fine too." }] },
+      { id: "q3", round: 2, deps: ["q1"], title: "Third", options: [{ k: "A", text: "p" }, { k: "B", text: "q" }], rec: { option: "A", why: "p." } },
+    ],
+  }));
+  await page.waitForSelector("text=B is fine too.");
+  await page.waitForSelector("text=Round 2");
+  await page.waitForSelector("text=You chose B");
+
+  // Explore deeper goes out alone, immediately.
+  await page.click('.item[data-q="q2"]');
+  await page.click('[data-act="explore"]');
+  const ex = JSON.parse(cli(["wait", "--session", session, "--after", String(ev.seq), "--timeout", "5"]));
+  assert.deepEqual(ex.actions, [{ q: "q2", type: "explore" }]);
+  cli(["patch", "--session", session], JSON.stringify({
+    agent: { status: "waiting", handled: ex.seq },
+    questions: [{ id: "q2", explore: { rows: [{ option: "A", pros: ["fast"], cons: ["fragile"] }, { option: "B", pros: ["solid"], cons: ["slow"] }] } }],
+  }));
+  await page.waitForSelector(".procon >> text=fragile");
+
+  // Theme toggle cycles and is remembered.
+  await page.click("#theme-toggle");
+  assert.equal(await page.getAttribute("html", "data-theme"), "light");
+  await page.reload();
+  await page.waitForSelector(".opt");
+  assert.equal(await page.getAttribute("html", "data-theme"), "light");
+
+  assert.deepEqual(errors, []);
+  console.log("page e2e: ok");
+} finally {
+  await browser.close();
+  spawnSync(process.execPath, [CLI, "stop", "--session", session], { env });
+  fs.rmSync(HOME, { recursive: true, force: true });
+}

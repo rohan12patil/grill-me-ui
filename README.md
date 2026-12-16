@@ -1,2 +1,123 @@
 # grill-me-ui
-UI based grilling session for you AI workflow
+
+An agent skill that moves a **grilling interview** out of the chat and onto a local browser
+page. Your coding agent asks its questions as cards, each with lettered options, a
+recommendation and a quick rating of every option. You answer in any order, discuss any one
+question in its own thread, and press **Send to agent** to ship everything you staged as one
+turn. When every branch is settled, the agent writes a design doc you can build from.
+
+![A grill in progress: a question card with a recommended option, rating chips, and the discussion panel](docs/screenshot.png)
+
+It is small on purpose: one Node CLI, one page, no dependencies and no build step. It works
+with any agent that reads `SKILL.md` and has a shell, including **Claude Code** and
+**GitHub Copilot**.
+
+> Status: early. Uploading your own documents into a grill, and writing `GLOSSARY.md` and
+> ADRs as you go, are next on the roadmap.
+
+## Install
+
+Put this folder where your agent looks for skills, named `grill-me-ui`. A symlink keeps
+`git pull` as the way to update. Node 20 or newer is the only requirement.
+
+```sh
+git clone https://github.com/rohan12patil/grill-me-ui ~/src/grill-me-ui
+
+# Claude Code
+ln -s ~/src/grill-me-ui ~/.claude/skills/grill-me-ui
+# GitHub Copilot (CLI, VS Code, JetBrains)
+ln -s ~/src/grill-me-ui ~/.copilot/skills/grill-me-ui
+# Codex, Cursor and others that read the shared folder
+ln -s ~/src/grill-me-ui ~/.agents/skills/grill-me-ui
+```
+
+On Windows, copy the folder instead of linking it, or use `mklink /D`.
+
+| Agent | User folder | Project folder | Start a grill |
+|---|---|---|---|
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/grill-me-ui <topic>` |
+| GitHub Copilot | `~/.copilot/skills/` | `.github/skills/` | "grill me ui: <topic>" |
+| Codex | `~/.agents/skills/` | `.agents/skills/` | `$grill-me-ui <topic>` |
+| Anything else that reads `SKILL.md` | its skills folder | | "grill me ui: <topic>" |
+
+The folder name must be exactly `grill-me-ui`, because agents match it against the `name`
+in `SKILL.md`.
+
+## Use
+
+```
+/grill-me-ui <the plan, feature or workflow you want grilled>
+```
+
+The agent reads your code and docs first, then opens the page and prints its URL.
+
+- **Answer** by clicking an option (the recommended one is outlined) or writing your own
+  answer and pressing **Stage text**. Keys `A`–`D` pick an option, `J`/`K` move between
+  questions.
+- **Discuss** any question in the right-hand panel. The note goes with your next Send.
+- **Defer** or **Reopen** a question at any time.
+- **Explore deeper** asks the agent for a pros and cons table of that question's options,
+  right away.
+- **Visualize** asks for one picture of the design so far: a clickable prototype for a UI,
+  a diagram for anything else. Leave feedback beside it and it is redrawn.
+- **Send to agent** (Ctrl/⌘ + Enter) ships everything staged as one turn. Staged work
+  survives a reload.
+- **Finish grill** has the agent write the design doc (default `docs/<topic>-design.md`).
+
+Each question carries an **importance level** (Skim, Check, Decide carefully, Your call) and
+rating chips for user experience, correctness, risk and running cost, so you know where to
+spend your attention.
+
+The theme button cycles **system → light → dark** and is remembered across grills.
+
+To pick an unfinished grill back up: `/grill-me-ui resume`. Anything you sent while the agent
+was away is replayed.
+
+## How it works
+
+```
+agent ── patch ──▶ state.json ──poll──▶ page
+agent ◀── serve stdout / wait ── events.jsonl ◀── Send ── page
+```
+
+The agent owns `state.json` and changes it only through `grill.mjs patch`, sending just what
+changed; the page owns `events.jsonl` and appends one line per Send. Nobody writes the
+other's file.
+
+- **Claude Code** runs `serve` under its persistent Monitor, so each Send wakes it.
+- **Copilot and other agents** run `serve --detach` and loop on `wait`, which returns the
+  moment a Send lands.
+
+Sessions live outside your repo, in `~/.grill-me-ui/sessions/<project>/<id>/` (override with
+`GRILL_ME_HOME`), so there is nothing to gitignore.
+
+### Commands
+
+```
+node bin/grill.mjs new      --topic T [--intent I] [--doc P]
+node bin/grill.mjs serve    --session DIR [--port N] [--open] [--detach]
+node bin/grill.mjs url      --session DIR [--timeout S]
+node bin/grill.mjs patch    --session DIR [--file P]          (patch on stdin by default)
+node bin/grill.mjs wait     --session DIR [--after N] [--timeout S]   (exit 3 on timeout)
+node bin/grill.mjs pending  --session DIR
+node bin/grill.mjs sessions [--all]
+node bin/grill.mjs stop     --session DIR
+```
+
+### Security
+
+The server listens on `127.0.0.1` only and answers only requests whose `Host` is a loopback
+name with its port, which blocks DNS rebinding. Writes from another origin are refused. The
+page runs under a strict Content Security Policy, and the agent's visual is served with
+`sandbox allow-scripts`, so its scripts cannot read the session or send to the agent.
+
+## Development
+
+```sh
+npm test            # unit and CLI tests, no dependencies
+npm run test:e2e    # drives the page in Chromium; needs the playwright package
+```
+
+## License
+
+MIT
