@@ -25,7 +25,9 @@ const cli = (args, input) => {
   return r.stdout;
 };
 
-const session = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "E2E grill", "--intent", "Prove the loop"], { env, encoding: "utf8" })).session;
+const PROJECT = path.join(HOME, "project");
+fs.mkdirSync(PROJECT);
+const session = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "E2E grill", "--intent", "Prove the loop"], { env, encoding: "utf8", cwd: PROJECT })).session;
 cli(["patch", "--session", session], JSON.stringify({
   agent: { status: "waiting" },
   questions: [

@@ -79,6 +79,27 @@ function openBrowser(url) {
   }
 }
 
+// <project>/.grill-me-ui/ is where an agent writes a patch or ADR file with its own
+// file tool when its shell cannot take a heredoc (permission rules, PowerShell).
+// It ignores itself in git, and `patch`/`adr` delete a file there once read.
+const SCRATCH = ".grill-me-ui";
+function makeScratch(project) {
+  const dir = path.join(project, SCRATCH);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const ignore = path.join(dir, ".gitignore");
+    if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, "*\n");
+    return dir;
+  } catch {
+    return null;
+  }
+}
+function readInput(file) {
+  const text = fs.readFileSync(file === "-" ? 0 : file, "utf8");
+  if (file !== "-" && path.basename(path.dirname(path.resolve(file))) === SCRATCH) fs.rmSync(file, { force: true });
+  return text;
+}
+
 async function cmdNew() {
   const v = args({
     topic: { type: "string" },
@@ -90,7 +111,7 @@ async function cmdNew() {
   try {
     const made = createSession({ topic: v.topic, intent: v.intent, doc: v.doc });
     if (v["no-glossary"] || v["no-adr"]) patchSession(made.session, { record: { glossary: !v["no-glossary"], adr: !v["no-adr"] } });
-    out(made);
+    out({ ...made, scratch: makeScratch(readState(made.session).project) });
   } catch (err) {
     die(err.message);
   }
@@ -190,7 +211,7 @@ async function cmdUrl() {
 async function cmdPatch() {
   const v = args({ session: { type: "string" }, file: { type: "string" } });
   const dir = needSession(v);
-  const text = v.file ? fs.readFileSync(v.file, "utf8") : fs.readFileSync(0, "utf8");
+  const text = readInput(v.file || "-");
   let patch;
   try {
     patch = JSON.parse(text);
@@ -218,6 +239,7 @@ async function cmdWait() {
     }
     const next = readEvents(dir).find((e) => e.seq > after);
     if (next) {
+      markWorking(dir);
       out(next);
       return;
     }
@@ -231,7 +253,21 @@ async function cmdWait() {
 
 async function cmdPending() {
   const v = args({ session: { type: "string" } });
-  for (const e of pending(needSession(v))) out(e);
+  const dir = needSession(v);
+  const list = pending(dir);
+  if (list.length) markWorking(dir);
+  for (const e of list) out(e);
+}
+
+// Delivering a send means the agent is now on it: show "working" on the page at once,
+// so the agent does not have to remember a separate patch for it.
+function markWorking(dir) {
+  try {
+    const s = readState(dir);
+    if (!s.finished && s.agent.status !== "working") patchSession(dir, { agent: { status: "working" } });
+  } catch {
+    /* the send still goes out */
+  }
 }
 
 async function cmdGlossary() {
@@ -256,7 +292,7 @@ async function cmdAdr() {
     // `--file -` reads the JSON from stdin (a heredoc); never read stdin otherwise,
     // since some agent shells leave it open and a read would hang.
     try {
-      extra = JSON.parse(fs.readFileSync(v.file === "-" ? 0 : v.file, "utf8"));
+      extra = JSON.parse(readInput(v.file));
     } catch (err) {
       die(`--file is not valid JSON: ${err.message}`);
     }
@@ -284,7 +320,11 @@ async function cmdStop() {
   if (!info) return out({ stopped: false, reason: "not running" });
   process.kill(info.pid, "SIGTERM");
   for (let i = 0; i < 30 && pidAlive(info.pid); i++) await sleep(100);
-  out({ stopped: !pidAlive(info.pid), pid: info.pid });
+  const stopped = !pidAlive(info.pid);
+  // On Windows SIGTERM ends the process outright, so its own cleanup never runs.
+  const now = readJson(files(dir).server, null);
+  if (stopped && now?.pid === info.pid) writeJsonAtomic(files(dir).server, { ...now, pid: null });
+  out({ stopped, pid: info.pid });
 }
 
 const commands = {

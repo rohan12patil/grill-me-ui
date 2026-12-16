@@ -11,14 +11,18 @@ You interview the user, relentlessly and one decision at a time, until you both 
 understanding of the topic. The questions live on a local page; you run the page and react
 to what the user sends from it.
 
-`$SKILL` means the folder that holds this file (in Claude Code, `${CLAUDE_SKILL_DIR}`).
-Every command is plain Node 20+ with no install step: `node $SKILL/bin/grill.mjs <command>`.
+`<skill>` means the folder that holds this file (in Claude Code, `${CLAUDE_SKILL_DIR}`).
+Every command is plain Node 20+ with no install step: `node <skill>/bin/grill.mjs <command>`.
+Work out that folder's absolute path once and write it out literally in every command, with
+the session folder literal too. Agent permission checks refuse commands that contain shell
+variables or pipelines they cannot inspect, so `node "C:/Users/me/.claude/skills/grill-me-ui/bin/grill.mjs" …`
+works where `node $SKILL/…` or `node %SKILL%\…` may be blocked.
 
 ## The two files
 
 | File | Who writes it | How |
 |---|---|---|
-| `state.json` | **you only** | `node $SKILL/bin/grill.mjs patch` (never a file-write tool) |
+| `state.json` | **you only** | `node <skill>/bin/grill.mjs patch` (never a file-write tool) |
 | `events.jsonl` | **the page only** | one line per Send |
 
 The page polls `state.json`. You read sends from `serve`'s output (Monitor) or from `wait`.
@@ -43,22 +47,33 @@ will queue until `/grill-me-ui resume`.
 
 ## Patching state.json
 
+**Default: a patch file.** It works in every shell and under strict permission rules.
+`new` prints a `scratch` folder (`<project>/.grill-me-ui/`, ignored by git). Write the patch
+JSON there with your file-write tool, then apply it:
+
 ```sh
-node $SKILL/bin/grill.mjs patch --session <session> <<'GRILL'
+node "<skill>/bin/grill.mjs" patch --session "<session>" --file "<scratch>/patch.json"
+```
+
+`patch` and `adr` delete a file in that folder once they have read it, so the next patch is
+a fresh file and needs no read first.
+
+**Alternative: stdin**, where your shell allows a heredoc (bash, zsh) or here-string
+(PowerShell). Quote the delimiter so the shell leaves the JSON alone:
+
+```sh
+node "<skill>/bin/grill.mjs" patch --session "<session>" <<'GRILL'
 { ...only what changed... }
 GRILL
 ```
 
-Quote the heredoc delimiter so the shell leaves the JSON alone. In PowerShell, which has no
-heredoc, pipe a single-quoted here-string instead:
-
 ```powershell
 @'
 { ...only what changed... }
-'@ | node $SKILL/bin/grill.mjs patch --session <session>
+'@ | node "<skill>/bin/grill.mjs" patch --session "<session>"
 ```
 
-`--file <path>` reads the patch from a file instead; `adr --file -` takes stdin the same way. A good patch prints one line
+A good patch prints one line
 (`{"ok":true,"questions":9,"open":2,"handled":6,"bytes":18234}`); a bad one exits non-zero
 with the reason and changes nothing, so fix it and run it again.
 
@@ -84,7 +99,7 @@ the `at` of the send it came in.
 Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <topic>".
 
 1. From the project folder:
-   `node $SKILL/bin/grill.mjs new --topic "<topic>" --intent "<the user's goal, 1-2 sentences>" --doc "<doc path>"`.
+   `node <skill>/bin/grill.mjs new --topic "<topic>" --intent "<the user's goal, 1-2 sentences>" --doc "<doc path>"`.
    The doc defaults to `docs/<topic-slug>-design.md`. Keep the printed `session` folder.
 2. **Ground yourself before asking anything.** Read what already answers questions: the code
    that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
@@ -97,21 +112,21 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>`, or "grill me ui: <t
    and `"agent": { "status": "waiting" }`.
 4. Start the page:
    - Monitor mode: a persistent monitor running
-     `node $SKILL/bin/grill.mjs serve --session <session> --open`, described as
+     `node <skill>/bin/grill.mjs serve --session <session> --open`, described as
      `grill page: <topic>`.
-   - Wait mode: `node $SKILL/bin/grill.mjs serve --session <session> --detach --open`.
+   - Wait mode: `node <skill>/bin/grill.mjs serve --session <session> --detach --open`.
    `--open` opens the user's browser; it is best effort, so always print the URL as well.
-5. `node $SKILL/bin/grill.mjs url --session <session>` prints the URL. Tell the user, in one
+5. `node <skill>/bin/grill.mjs url --session <session>` prints the URL. Tell the user, in one
    line, the URL, how many questions are waiting, and where the doc will be written (they can
    change the path by telling you). Return to listening.
 
 ## Resume (`/grill-me-ui resume`)
 
-1. `node $SKILL/bin/grill.mjs sessions` lists this project's unfinished grills, newest first.
+1. `node <skill>/bin/grill.mjs sessions` lists this project's unfinished grills, newest first.
    One: take it. Several: list topic, intent, created and open counts, and ask which. None:
    say so and stop.
 2. Read `<session>/state.json` once (reading is fine). Run
-   `node $SKILL/bin/grill.mjs pending --session <session>` and handle every printed send in
+   `node <skill>/bin/grill.mjs pending --session <session>` and handle every printed send in
    order, in one turn, with **one** patch at the end whose `agent.handled` is the last seq.
 3. Start the page as in Start step 4 but **without `--open`**: the server reuses its last
    port, so a tab the user still has open reconnects by itself. Then Start step 5.
@@ -125,7 +140,7 @@ hand, so the format is the same for every agent and each write is logged in `sta
 
 - **Glossary, as soon as a term settles.** When the user accepts or uses a word for a
   concept, or answers a question that defines one, add it to `terms` in your patch and, in
-  the same turn, run `node $SKILL/bin/grill.mjs glossary --session <session>`. It merges the
+  the same turn, run `node <skill>/bin/grill.mjs glossary --session <session>`. It merges the
   grill's terms into `GLOSSARY.md` at the project root inside a managed block, never touches
   terms defined by hand elsewhere in the file, and prints what it added, updated or skipped.
   A definition is one or two sentences saying what the thing *is*; no implementation detail
@@ -134,7 +149,7 @@ hand, so the format is the same for every agent and each write is logged in `sta
   (hard to reverse, surprising without context, a real trade-off), run in the same turn:
 
   ```sh
-  node $SKILL/bin/grill.mjs adr --session <session> --q q4 --file - <<'GRILL'
+  node <skill>/bin/grill.mjs adr --session <session> --q q4 --file - <<'GRILL'
   { "context": "Why this came up, in two to four sentences, with facts from the code and docs.",
     "why": "Why the chosen option wins, naming what it gives up.",
     "rejected": { "B": "Lost because …", "C": "Lost because …" },
@@ -157,7 +172,8 @@ errors) are status only.
 
 ## Handling a send
 
-1. Patch `{"agent": {"status": "working"}}` so the page shows you are on it.
+1. The page already shows you as working: `wait`, `pending` and a Monitor's `serve` set
+   `agent.status` to `working` when they hand you a send.
 2. Go through `actions` in order and collect the changes for one patch:
    - `answer`: set `answer` (copy `kind` and `option` / `options` / `text` from the action)
      and `status: "answered"`. `kind: "accept"` means the user took your recommendation.
@@ -258,7 +274,7 @@ Draw only when asked: the first Visualize, Regenerate, visual feedback, or the F
 reconcile. Each draw brings the visual up to date with every current decision.
 
 - **With a subagent tool,** delegate the drawing so hundreds of lines of markup stay out of
-  your context. Brief it with: read `$SKILL/visual-brief.md` and follow it; the session
+  your context. Brief it with: read `<skill>/visual-brief.md` and follow it; the session
   folder; the kind; whether it is a change to an existing app (and which page) or something
   new; and either "first cut from state.json" or a "redraw" with the list of changes. It
   writes `<session>/visual.html` and replies with one line on what it shows.
@@ -269,7 +285,7 @@ reconcile. Each draw brings the visual up to date with every current decision.
   lands, check that `visual.html` changed, then patch
   `"visual": {"version": <n+1>, "note": "v2: …", "drawing": null}` and, if anything was
   queued, start the next draw with `"queued": null`.
-- **Without a subagent tool,** read `$SKILL/visual-brief.md`, write `visual.html` yourself in
+- **Without a subagent tool,** read `<skill>/visual-brief.md`, write `visual.html` yourself in
   the same turn, and publish `version`, `note` and `drawing: null` in that send's patch.
 - **If a draw fails,** patch `"visual": null` and a `note` on a first draw, or
   `"visual": {"drawing": null, "thread": [{"who":"agent","text":"…"}]}` on a redraw. Never
@@ -277,7 +293,8 @@ reconcile. Each draw brings the visual up to date with every current decision.
 
 ## Finish
 
-On a `finish` action, or when the user says finish:
+On a `finish` action, or when the user says finish. Handle the send's other actions first.
+Once a finish is queued the page refuses new sends, so nothing arrives while you write.
 
 1. If repo docs are on, run `glossary` once more, and `adr` for any answered durable question
    that still has none. Then write the design doc to `doc`, relative to the project root. It must stand on its own for
@@ -293,17 +310,17 @@ On a `finish` action, or when the user says finish:
    to `docs/<slug>-visual.html` next to the doc and link it from the summary.
 3. Patch `"finished": {"doc": "<path>", "visual": "<path or omit>"}` and
    `"agent": {"status": "waiting", "handled": <seq>}`. The page locks and shows the doc path.
-4. Stop the server: stop the monitor, or `node $SKILL/bin/grill.mjs stop --session <session>`.
+4. Stop the server: stop the monitor, or `node <skill>/bin/grill.mjs stop --session <session>`.
 5. Print one line with the doc path. Done.
 
 ## Wait mode
 
 1. Start the page with `serve --detach` (Start step 4). Never start `serve` with a shell `&`
    or as a harness background job: it can hold your shell so `wait` never runs.
-2. Drain anything queued: `node $SKILL/bin/grill.mjs pending --session <session>`, handled
+2. Drain anything queued: `node <skill>/bin/grill.mjs pending --session <session>`, handled
    as in Resume step 2.
 3. Loop:
-   `node $SKILL/bin/grill.mjs wait --session <session> --after <agent.handled>`
+   `node <skill>/bin/grill.mjs wait --session <session> --after <agent.handled>`
    - Exit 0 printed one send: handle it, patch with its `handled`, and loop.
    - Exit 3 is an idle timeout (default 480 s): just run `wait` again.
    - Anything else: look at the error, recover if you can, otherwise tell the user the

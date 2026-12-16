@@ -44,6 +44,15 @@ To share it with one repository instead, put it in that repo's `.claude/skills/`
 `.github/skills/` or `.agents/skills/` folder. Copilot CLI reads all three; Claude Code reads
 `.claude/skills/`. In Copilot CLI, `/skills list` confirms the skill was found.
 
+**Permissions.** The skill runs `node` on its own CLI and writes patch files into
+`<project>/.grill-me-ui/`. Sessions live in `~/.grill-me-ui/`.
+- Claude Code: allow `Bash(node:*)` and file edits in the project. For headless runs, use
+  `claude -p "/grill-me-ui <topic>" --allowedTools "Bash(node:*)" Read Write Edit Glob Grep`.
+- Copilot CLI: allow `shell(node:*)` and `write`. A headless run (`copilot -p`) also needs
+  `--add-dir` for the skill folder and for `~/.grill-me-ui`. On Windows, Copilot CLI runs
+  commands in PowerShell 7 (`pwsh`), not Windows PowerShell 5.1. Install it with
+  `winget install --id Microsoft.PowerShell --source winget`.
+
 | Agent | User folder | Project folder | Start a grill |
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/grill-me-ui <topic>` |
