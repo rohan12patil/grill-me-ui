@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { docxToText, kindOf, looksLikeText } from "../lib/extract.mjs";
-import { safeName } from "../lib/uploads.mjs";
+import { docxToText, kindOf, looksLikeText } from "../skills/grill-me-ui/lib/extract.mjs";
+import { safeName } from "../skills/grill-me-ui/lib/uploads.mjs";
 
 // A tiny ZIP writer, enough to build a .docx fixture without dependencies.
 function zip(entries) {
@@ -63,7 +63,7 @@ test("upload names cannot escape the uploads folder", () => {
 });
 
 // ---- through the real server ----
-const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "grill.mjs");
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "grill-me-ui", "bin", "grill.mjs");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "grill-up-"));
 const env = { ...process.env, GRILL_ME_HOME: HOME };
 const run = (args, input) => spawnSync(process.execPath, [CLI, ...args], { env, input, encoding: "utf8" });

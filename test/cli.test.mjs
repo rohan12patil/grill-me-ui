@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "grill.mjs");
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "grill-me-ui", "bin", "grill.mjs");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "grill-test-"));
 const PROJECT = path.join(HOME, "project");
 fs.mkdirSync(PROJECT);

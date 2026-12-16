@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyPatch, emptyState, PatchError } from "../lib/state.mjs";
+import { applyPatch, emptyState, PatchError } from "../skills/grill-me-ui/lib/state.mjs";
 
 const base = () => {
   const s = emptyState({ topic: "T", doc: "docs/t.md", project: "/p" });

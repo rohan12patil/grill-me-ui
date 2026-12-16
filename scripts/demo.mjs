@@ -6,9 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createSession, patchSession, readEvents, readState, runningServer } from "../lib/session.mjs";
-import { sleep } from "../lib/util.mjs";
-import { writeAdr, writeGlossary } from "../lib/records.mjs";
+import { createSession, patchSession, readEvents, readState, runningServer } from "../skills/grill-me-ui/lib/session.mjs";
+import { sleep } from "../skills/grill-me-ui/lib/util.mjs";
+import { writeAdr, writeGlossary } from "../skills/grill-me-ui/lib/records.mjs";
 
 process.env.GRILL_ME_HOME ||= path.join(os.tmpdir(), "grill-me-ui-demo");
 fs.rmSync(path.join(process.env.GRILL_ME_HOME, "sessions"), { recursive: true, force: true });
@@ -17,7 +17,7 @@ const PROJECT = path.join(process.env.GRILL_ME_HOME, "demo-project");
 fs.rmSync(PROJECT, { recursive: true, force: true });
 fs.mkdirSync(PROJECT, { recursive: true });
 
-const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "grill.mjs");
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "grill-me-ui", "bin", "grill.mjs");
 const { session } = createSession({
   topic: "Checkout redesign",
   intent: "Cut cart abandonment on mobile without losing account sign-ups.",

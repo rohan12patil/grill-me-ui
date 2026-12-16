@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { END, START, withRecordsLock, writeGlossary } from "../lib/records.mjs";
+import { END, START, withRecordsLock, writeGlossary } from "../skills/grill-me-ui/lib/records.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "grill-rec-"));
 
@@ -41,7 +41,7 @@ test("glossary merges: keeps hand-written terms and earlier grills, updates chan
 });
 
 // ---- CLI ----
-const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "grill.mjs");
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "grill-me-ui", "bin", "grill.mjs");
 
 test("adr and glossary commands write into the project and log it", () => {
   const project = tmp();
@@ -131,7 +131,7 @@ test("the records lock lets one writer in at a time and clears stale locks", () 
 });
 
 test("superseding works on MADR, bullet and Nygard layouts, and a hand-written index is left alone", async () => {
-  const { adrStatus } = await import("../lib/records.mjs");
+  const { adrStatus } = await import("../skills/grill-me-ui/lib/records.mjs");
   assert.equal(adrStatus("---\nstatus: accepted\n---\n# X"), "accepted");
   assert.equal(adrStatus("# 1. X\n\n- Status: Proposed\n"), "Proposed");
   assert.equal(adrStatus("# 1. X\n\n## Status\n\nAccepted\n\n## Context"), "Accepted");
