@@ -72,8 +72,9 @@ Name the folder exactly `grill-me-ui`. Agents match it against the `name` in `SK
 npm run demo
 ```
 
-This opens a sample grill in your browser. A script plays the agent, so you can try every
-feature without one. Press Ctrl+C to stop it.
+This opens a sample grill in your browser, with a script playing the agent, so you can try the
+page without one. The script answers, discusses, explores and writes a sample glossary and ADR,
+but it doesn't draw visuals. Press Ctrl+C to stop it.
 
 ## Use
 
