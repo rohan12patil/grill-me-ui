@@ -115,6 +115,16 @@ test("sent uploads cannot be deleted; unsent ones can", async () => {
   assert.deepEqual(state.sentUploads.sort(), ["d1", "d2"]);
 });
 
+test("files can be attached to a question, which must exist", async () => {
+  const ok = await (await fetch(`${url}api/uploads?name=a.md&q=q1`, { method: "POST", body: "x" })).json();
+  assert.equal(ok.q, "q1");
+  assert.equal((await fetch(`${url}api/uploads?name=a.md&q=q9`, { method: "POST", body: "x" })).status, 400);
+  const res = await fetch(url + "api/send", { method: "POST", body: JSON.stringify({ actions: [{ type: "docs", q: "q1", ids: [ok.id] }] }) });
+  assert.equal(res.status, 200);
+  const ev = JSON.parse(run(["pending", "--session", session]).stdout.trim().split("\n").pop());
+  assert.equal(ev.actions[0].files[0].q, "q1");
+});
+
 test("unknown upload ids and empty files are refused", async () => {
   const bad = await fetch(url + "api/send", { method: "POST", body: JSON.stringify({ actions: [{ type: "docs", ids: ["d9"] }] }) });
   assert.equal(bad.status, 400);

@@ -97,7 +97,12 @@ for (;;) {
     } else if (a.type === "docs") {
       for (const f of a.files)
         docs.push({ id: f.id, name: f.name, status: f.text ? "read" : "unreadable", summary: f.text ? `Demo agent read ${f.chars.toLocaleString()} characters. A real agent summarises what it settles.` : "Demo agent cannot open this kind of file." });
-      questions.push({ id: "q1", refs: a.files.map((f) => f.id) });
+      const target = a.q || "q1";
+      const names = a.files.map((f) => f.name).join(", ");
+      questions.push({
+        id: target, refs: a.files.map((f) => f.id),
+        ...(a.q ? { thread: [{ who: "user", text: `Attached: ${names}`, at: ev.at }, { who: "agent", text: `Demo agent read ${names}. A real agent says here what the files change for this question.` }] } : {}),
+      });
     } else if (a.type === "record") {
       patchSession(session, { record: { ...(typeof a.glossary === "boolean" ? { glossary: a.glossary } : {}), ...(typeof a.adr === "boolean" ? { adr: a.adr } : {}) } });
     } else if (a.type === "finish") finished = { doc: state.doc };

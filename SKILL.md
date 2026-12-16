@@ -180,6 +180,12 @@ errors) are status only.
      - if a document contradicts an answered question, reopen that question with a quote from
        the document in its thread, as for visual feedback.
      If `note` is present it is the user's instruction for how to use the documents.
+     **Files attached in a question's discussion** arrive as a separate `docs` action with
+     `q` set. They are context for that question: read them, record them in `docs` as above,
+     and reply in that question's `thread` with what they change (append a user message
+     `{"who":"user","text":"Attached: <names>","at":<send at>}` first if the same send carries
+     no thread note for it). If they change your recommendation, update `rec` and set
+     `updated: true`; add the doc id to that question's `refs`.
    - `record`: the user switched repo docs on or off. Patch `record` with the values given
      (`{"record": {"glossary": false}}`). If one was switched on, catch up now: run
      `glossary`, and `adr` for every answered durable question that has no ADR yet.
@@ -335,7 +341,7 @@ A send line (`events.jsonl`, and `serve`'s stdout):
   { "q": "q4", "type": "answer", "kind": "option", "options": ["A", "C"] },
   { "q": "q5", "type": "thread", "text": "…" },
   { "q": "q6", "type": "defer" }, { "q": "q2", "type": "reopen" }, { "q": "q8", "type": "explore" },
-  { "type": "docs", "ids": ["d1"], "note": "optional", "files": [
+  { "type": "docs", "ids": ["d1"], "q": "q3 (only when attached in a question's discussion)", "note": "optional", "files": [
     { "id": "d1", "name": "PRD.docx", "kind": "docx|pdf|text|image|other", "size": 48211,
       "path": "/abs/session/uploads/d1-PRD.docx", "text": "/abs/session/uploads/d1-PRD.docx.txt", "chars": 18230, "note": "…" } ] },
   { "type": "record", "glossary": true, "adr": false },

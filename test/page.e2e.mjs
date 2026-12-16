@@ -92,7 +92,7 @@ try {
   });
   await page.waitForSelector("#sources >> text=data.csv");
   assert.equal(await page.isHidden("#dropzone"), true);
-  assert.match(await page.textContent("#staged-summary"), /2 docs/);
+  assert.match(await page.textContent("#staged-summary"), /2 files/);
   await page.click("#btn-send");
   const up = JSON.parse(cli(["wait", "--session", session, "--after", String(ex.seq), "--timeout", "5"]));
   assert.equal(up.actions[0].type, "docs");
@@ -106,11 +106,23 @@ try {
   await page.click('.item[data-q="q3"]');
   await page.waitForSelector(".refs >> text=PRD.md");
 
+  // Attach a file in a question's discussion: it travels as a docs action for that question.
+  await page.click('.item[data-q="q2"]');
+  await page.setInputFiles('[data-attach-q="q2"]', { name: "wallets.md", mimeType: "text/markdown", buffer: Buffer.from("Apple Pay share: 31%") });
+  await page.waitForSelector("#side .att >> text=wallets.md");
+  assert.match(await page.textContent("#staged-summary"), /Q2 1 file/);
+  await page.click("#btn-send");
+  const att = JSON.parse(cli(["wait", "--session", session, "--after", String(up.seq), "--timeout", "5"]));
+  assert.equal(att.actions[0].q, "q2");
+  assert.equal(att.actions[0].files[0].name, "wallets.md");
+  cli(["patch", "--session", session], JSON.stringify({ agent: { status: "waiting", handled: att.seq } }));
+  await page.waitForSelector('#side .atts[aria-label="Files attached to this question"] >> text=wallets.md');
+
   // Repo docs: switching the ADR box off stages a record action; written files are listed.
   await page.uncheck('[data-record="adr"]');
   assert.match(await page.textContent("#staged-summary"), /Repo docs settings/);
   await page.click("#btn-send");
-  const rec = JSON.parse(cli(["wait", "--session", session, "--after", String(up.seq), "--timeout", "5"]));
+  const rec = JSON.parse(cli(["wait", "--session", session, "--after", String(att.seq), "--timeout", "5"]));
   assert.deepEqual(rec.actions, [{ type: "record", glossary: true, adr: false }]);
   cli(["patch", "--session", session], JSON.stringify({
     agent: { status: "waiting", handled: rec.seq }, record: { adr: false },

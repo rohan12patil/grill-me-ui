@@ -88,8 +88,13 @@ function buildActions() {
     const note = (drafts.notes[q.id] || "").trim();
     if (note) actions.push({ q: q.id, type: "thread", text: note });
   }
-  const docIds = (drafts.docs || []).filter((id) => meta.uploads.some((u) => u.id === id) && !meta.sentUploads.includes(id));
-  if (docIds.length) actions.unshift({ type: "docs", ids: docIds });
+  // Staged uploads: page-wide ones in one docs action, and one per question for
+  // files attached in a question's discussion.
+  const pendingDocs = (drafts.docs || []).map((id) => meta.uploads.find((u) => u.id === id)).filter((u) => u && !meta.sentUploads.includes(u.id));
+  const byQ = new Map();
+  for (const u of pendingDocs) byQ.set(u.q || "", [...(byQ.get(u.q || "") || []), u.id]);
+  const docActions = [...byQ].map(([q, ids]) => (q ? { type: "docs", q, ids } : { type: "docs", ids }));
+  actions.unshift(...docActions);
   if (drafts.record) {
     const cur = S?.record || { glossary: true, adr: true };
     if (drafts.record.glossary !== (cur.glossary !== false) || drafts.record.adr !== (cur.adr !== false))
@@ -268,10 +273,10 @@ function renderSources() {
       : sent ? ["sent", "Sent"] : ["staged", "Staged"];
     return `<div class="doc"><span class="name">${esc(u.name)}</span>
       ${!sent ? `<button type="button" data-remove-doc="${esc(u.id)}" aria-label="Remove ${esc(u.name)}">×</button>` : ""}
-      <span class="meta"><span class="state ${cls}">${label}</span> · ${fmtSize(u.size)}${u.text ? "" : " · original only"}</span>
+      <span class="meta"><span class="state ${cls}">${label}</span> · ${fmtSize(u.size)}${u.text ? "" : " · original only"}${u.q ? ` · ${esc(u.q.toUpperCase())}` : ""}</span>
       ${read?.summary ? `<span class="summary">${md(read.summary)}</span>` : ""}</div>`;
   });
-  for (const n of uploading) items.push(`<div class="doc"><span class="name">${esc(n)}</span><span class="meta">Uploading…</span></div>`);
+  for (const n of uploading.filter((x) => !x.q)) items.push(`<div class="doc"><span class="name">${esc(n.name)}</span><span class="meta">Uploading…</span></div>`);
   el.innerHTML = trusted(`<h2 id="sources-h" class="round-h">Sources</h2>
     ${items.join("") || '<p class="hint">Drop files anywhere, or use <b>Add docs</b>, to give the agent your specs, notes or designs.</p>'}
     ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`);
@@ -436,10 +441,20 @@ function renderSide() {
   } else if (lastSent?.qs.has(q.id) && agentBusy()) {
     explore = '<p class="hint">The agent is working on this…</p>';
   }
+  const notes = new Map((S.docs || []).map((d) => [d.id, d]));
+  const attached = meta.uploads.filter((u) => u.q === q.id);
+  const sentAtt = attached.filter((u) => meta.sentUploads.includes(u.id));
+  const stagedAtt = attached.filter((u) => !meta.sentUploads.includes(u.id));
+  const attChip = (u, removable) =>
+    `<span class="att"><span aria-hidden="true">📎</span>${esc(u.name)}${notes.get(u.id) ? ' <span class="ok">· read</span>' : ""}${removable ? `<button type="button" data-remove-doc="${esc(u.id)}" aria-label="Remove ${esc(u.name)}">×</button>` : ""}</span>`;
+  const busy = uploading.filter((n) => n.q === q.id).map((n) => `<span class="att">Uploading ${esc(n.name)}…</span>`);
   side.innerHTML = trusted(`<h2 class="side-h">Discussion · ${esc(q.id.toUpperCase())}</h2>
+    ${sentAtt.length ? `<div class="atts" aria-label="Files attached to this question">${sentAtt.map((u) => attChip(u, false)).join("")}</div>` : ""}
     <div class="thread">${threadHtml(q.thread) || '<p class="hint">Ask the agent anything about this question. It will not answer the question for you.</p>'}</div>
-    ${S.finished ? "" : `<div class="composer"><textarea data-key="note:${esc(q.id)}" rows="3" placeholder="Ask or push back…">${esc(drafts.notes[q.id] || "")}</textarea>
-    <p class="hint">Goes with your next Send.</p></div>`}
+    ${S.finished ? "" : `<div class="composer" data-drop-q="${esc(q.id)}"><textarea data-key="note:${esc(q.id)}" rows="3" placeholder="Ask or push back…">${esc(drafts.notes[q.id] || "")}</textarea>
+    ${stagedAtt.length || busy.length ? `<div class="atts">${stagedAtt.map((u) => attChip(u, true)).join("")}${busy.join("")}</div>` : ""}
+    <div class="composer-row"><label class="btn ghost small attach">📎 Attach<input class="visually-hidden" type="file" multiple data-attach-q="${esc(q.id)}"></label>
+    <p class="hint">Notes and files go with your next Send. You can also drop files here.</p></div></div>`}
     ${explore}`);
 }
 
@@ -458,7 +473,7 @@ function renderFooter() {
             : a.type === "record"
               ? "Repo docs settings"
               : a.type === "docs"
-              ? `${a.ids.length} doc${a.ids.length > 1 ? "s" : ""}`
+              ? `${a.q ? `${a.q.toUpperCase()} ` : ""}${a.ids.length} file${a.ids.length > 1 ? "s" : ""}`
             : `${a.q.toUpperCase()} ${a.type}`;
     return `<span class="s">${esc(label)}<button type="button" data-remove="${i}" aria-label="Remove ${esc(label)}">×</button></span>`;
   });
@@ -557,7 +572,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.remove !== undefined) {
     const a = buildActions()[Number(t.dataset.remove)];
     if (!a) return;
-    if (a.type === "docs") drafts.docs = [];
+    if (a.type === "docs") drafts.docs = (drafts.docs || []).filter((id) => !a.ids.includes(id));
     else if (a.type === "record") drafts.record = null;
     else if (a.type === "thread") delete drafts.notes[a.q];
     else if (a.type === "visual-feedback") drafts.visualNote = "";
@@ -694,7 +709,7 @@ document.addEventListener("keydown", (e) => {
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
 
-async function uploadFiles(fileList) {
+async function uploadFiles(fileList, q = null) {
   if (!S || S.finished) return;
   uploadError = "";
   const files = [...fileList];
@@ -703,10 +718,10 @@ async function uploadFiles(fileList) {
       uploadError = `${f.name} is larger than 25 MB.`;
       continue;
     }
-    uploading.push(f.name);
-    renderSources();
+    uploading.push({ name: f.name, q });
+    render();
     try {
-      const res = await fetch(`/api/uploads?name=${encodeURIComponent(f.name)}`, {
+      const res = await fetch(`/api/uploads?name=${encodeURIComponent(f.name)}${q ? `&q=${encodeURIComponent(q)}` : ""}`, {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },
         body: f,
@@ -715,11 +730,11 @@ async function uploadFiles(fileList) {
       if (!res.ok) throw new Error(entry.error || `HTTP ${res.status}`);
       meta.uploads = [...meta.uploads, entry];
       drafts.docs = [...(drafts.docs || []), entry.id];
-      $("#upload-status").textContent = `${f.name} added. It goes to the agent with your next Send.`;
+      $("#upload-status").textContent = `${f.name} attached${q ? ` to ${q.toUpperCase()}` : ""}. It goes to the agent with your next Send.`;
     } catch (err) {
       uploadError = `${f.name}: ${err.message}`;
     } finally {
-      uploading = uploading.filter((n) => n !== f.name);
+      uploading = uploading.filter((n) => n.name !== f.name);
     }
   }
   saveDrafts();
@@ -729,6 +744,12 @@ async function uploadFiles(fileList) {
 $("#file-input").addEventListener("change", (e) => {
   uploadFiles(e.target.files);
   e.target.value = "";
+});
+document.addEventListener("change", (e) => {
+  const input = e.target.closest("input[data-attach-q]");
+  if (!input) return;
+  uploadFiles(input.files, input.dataset.attachQ);
+  input.value = "";
 });
 
 // Drag files anywhere on the page. A counter copes with dragenter/leave firing
@@ -753,7 +774,10 @@ document.addEventListener("drop", (e) => {
   e.preventDefault();
   dragDepth = 0;
   $("#dropzone").hidden = true;
-  uploadFiles(e.dataTransfer.files);
+  // Dropped on a question's discussion: attach to that question.
+  const zone = e.target.closest?.("#side");
+  const q = zone && drafts.view !== "visual" ? drafts.selected : null;
+  uploadFiles(e.dataTransfer.files, q);
 });
 
 // ---------- theme ----------
