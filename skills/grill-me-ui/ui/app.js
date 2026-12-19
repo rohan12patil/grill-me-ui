@@ -568,7 +568,7 @@ function renderFooter() {
 
   const status = $("#send-status");
   if (sendError) status.textContent = sendError;
-  else if (S.finished) status.textContent = `Design doc: ${S.finished.doc || S.doc}`;
+  else if (S.finished) status.textContent = `Done. You can close this tab. Design doc: ${S.finished.doc || S.doc}`;
   else if (lastSent && S.agent.handled < lastSent.seq)
     status.textContent = meta.listener?.listening === false ? `Sent #${lastSent.seq} · queued until an agent listens` : `Sent #${lastSent.seq} · agent working…`;
   else status.textContent = navigator.platform.includes("Mac") ? "⌘↩ to send" : "Ctrl+↩ to send";
@@ -1038,6 +1038,9 @@ async function poll() {
     $("#agent-status").className = "pill";
     $("#agent-status").textContent = "Server offline · retrying";
   }
+  // A finished grill no longer changes, and the agent stops the server right after
+  // finishing: stop polling, so the page does not then report the server offline.
+  if (S?.finished) return;
   setTimeout(poll, POLL_MS);
 }
 

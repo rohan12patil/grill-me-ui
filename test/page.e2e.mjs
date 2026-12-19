@@ -207,6 +207,14 @@ try {
   const violations = await page.evaluate(() => window.__cspViolations || 0);
   assert.equal(violations, 0);
 
+  // Finished: the page says it can be closed and stops polling, so stopping the
+  // server afterwards does not turn the pill into "Server offline".
+  cli(["patch", "--session", session], JSON.stringify({ finished: { doc: "docs/e2e-design.md" } }));
+  await page.waitForFunction(() => /Done\. You can close this tab\. Design doc: docs\/e2e-design\.md/.test(document.querySelector("#send-status").textContent));
+  cli(["stop", "--session", session]);
+  await page.waitForTimeout(3000);
+  assert.equal(await page.textContent("#agent-status"), "Finished");
+
   assert.deepEqual(errors, []);
   console.log("page e2e: ok");
 } finally {
