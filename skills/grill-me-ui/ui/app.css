@@ -171,6 +171,26 @@ h1 { font-size: 17px; margin: 0; line-height: 1.3; text-wrap: balance; }
   @media (prefers-reduced-motion: no-preference) { animation: pulse 1.2s ease-in-out infinite; }
 }
 .pill.done { background: var(--teal-soft); color: var(--teal); }
+.pill .time { font-family: var(--mono); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* Indeterminate "agent is working" bar: a band sliding along a track. The header
+   copy sits over the header's bottom border; .inline sits in the discussion panel. */
+.top { position: relative; }
+.work-bar {
+  position: absolute; inset-inline: 0; bottom: -1px; height: 3px; overflow: hidden; z-index: 2;
+  background: var(--accent-soft); pointer-events: none;
+  &::before {
+    content: ""; position: absolute; inset-block: 0; width: 35%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--accent), var(--teal));
+    left: 0; translate: -100% 0;
+  }
+  &.inline { position: relative; bottom: auto; height: 4px; border-radius: 99px; }
+  @media (prefers-reduced-motion: no-preference) { &::before { animation: work-slide 1.4s ease-in-out infinite; } }
+  /* Without motion: a still bar that gently fades, so it still reads as "busy". */
+  @media (prefers-reduced-motion: reduce) { &::before { width: 100%; translate: none; animation: pulse 2s ease-in-out infinite; } }
+}
+@keyframes work-slide { from { translate: -100% 0; } to { translate: 290% 0; } }
+.working-here { display: grid; gap: 8px; }
 @keyframes pulse { 50% { opacity: .25; } }
 
 /* ---- three columns ---- */
@@ -186,7 +206,23 @@ h1 { font-size: 17px; margin: 0; line-height: 1.3; text-wrap: balance; }
 @media (forced-colors: active) { #split:is(:hover, :focus-visible, .dragging)::after { background: Highlight; } }
 body:has(#split.dragging) { cursor: col-resize; user-select: none; }
 .rail { border-right: 1px solid var(--rule); overflow: auto; display: flex; flex-direction: column; min-height: 0; }
-#nav { padding: 14px 10px 12px; }
+#nav { padding: 6px 10px 12px; }
+
+/* ---- progress: pinned to the top of the rail while the question list scrolls ---- */
+.progress {
+  position: sticky; top: 0; z-index: 1; padding: 14px 20px 10px; background: var(--bg);
+  border-bottom: 1px solid var(--rule); display: grid; gap: 6px;
+}
+.progress-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12.5px; }
+.progress-label { font-weight: 600; color: var(--ink-2); }
+.progress-pct { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.progress-track { display: flex; height: 6px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.progress-track .seg { display: block; height: 100%; }
+.progress-track .answered { background: var(--teal); }
+.progress-track .staged { background: var(--amber); }
+.progress-track .deferred { background: var(--ink-3); opacity: .5; }
+@media (prefers-reduced-motion: no-preference) { .progress-track .seg { transition: width .3s ease; } }
+.progress-extra { margin: 0; font-size: 11.5px; color: var(--ink-3); }
 #main { overflow: auto; padding: 24px clamp(16px, 3vw, 40px) 40px; }
 #side { border-left: 1px solid var(--rule); overflow: auto; padding: 18px 18px 24px; background: var(--panel); display: flex; flex-direction: column; gap: 14px; }
 
@@ -199,7 +235,18 @@ body:has(#split.dragging) { cursor: col-resize; user-select: none; }
 .item:hover:not(:disabled) { background: var(--panel-2); border: 0; }
 .item.selected { background: var(--panel); color: var(--ink); box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
 .item .mark { width: 16px; flex: none; text-align: center; font-weight: 700; }
+.item .n { flex: none; min-width: 3.4ch; font-family: var(--mono); font-size: 12px; line-height: 21.7px; color: var(--ink-3); }
+.item.selected .n { color: var(--accent); font-weight: 600; }
 .item .t { flex: 1; min-width: 0; }
+/* Arrived since you last looked: a tint, a "New" tag before the title, and a count
+   on the round heading. Opening the question clears it. */
+.item.new:not(.selected) { background: color-mix(in oklab, var(--accent-soft) 70%, transparent); color: var(--ink); }
+.new-tag {
+  display: inline-block; margin-inline-end: 6px; padding: 0 6px; border-radius: 99px; vertical-align: 1px;
+  font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 16px;
+  background: var(--accent); color: var(--accent-ink);
+}
+.round-h .new-count { margin-inline-start: 6px; padding: 0 6px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); letter-spacing: .04em; }
 .item .lvl { font-size: 11px; color: var(--amber); display: block; }
 .mark.answered { color: var(--teal); } .mark.open, .mark.reopened { color: var(--accent); }
 .mark.deferred { color: var(--ink-3); } .mark.staged { color: var(--amber); }
@@ -371,6 +418,11 @@ dialog h2 { margin: 0 0 12px; font-size: 18px; }
 @media (forced-colors: active) {
   .opt, .chip, .pill, .badge, .lvl-pill, .msg, .why, .note, .staged .s { border: 1px solid CanvasText; }
   .opt:has(input:checked), .item.selected { outline: 3px solid Highlight; }
+  .progress-track { border: 1px solid CanvasText; forced-color-adjust: none; }
+  .new-tag, .round-h .new-count { border: 1px solid CanvasText; }
+  .work-bar { forced-color-adjust: none; background: Canvas; &::before { background: Highlight; } }
+  .progress-track .answered { background: Highlight; }
+  .progress-track .staged { background: GrayText; }
   .opt:has(input:checked) .k, .opt .k { forced-color-adjust: auto; border: 1px solid CanvasText; }
   .brand { background: Highlight; }
   #dropzone > div { border-color: Highlight; }
