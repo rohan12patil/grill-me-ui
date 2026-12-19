@@ -340,7 +340,7 @@ function renderSources() {
   });
   for (const n of uploading.filter((x) => !x.q)) items.push(`<div class="doc"><span class="name">${esc(n.name)}</span><span class="meta">Uploading…</span></div>`);
   el.innerHTML = trusted(fold("sources", "Sources", items.length, `
-    ${items.join("") || '<p class="hint">Drop files anywhere, or use <b>Add docs</b>, to give the agent your specs, notes or designs.</p>'}
+    ${items.join("") || '<p class="hint">Drop files anywhere, paste them into a text box, or use <b>Add docs</b> to give the agent your specs, notes or designs.</p>'}
     ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`));
 }
 
@@ -532,7 +532,7 @@ function renderSide() {
     ${S.finished ? "" : `<div class="composer" data-drop-q="${esc(q.id)}"><textarea data-key="note:${esc(q.id)}" rows="3" placeholder="Ask or push back…">${esc(drafts.notes[q.id] || "")}</textarea>
     ${stagedAtt.length || busy.length ? `<div class="atts">${stagedAtt.map((u) => attChip(u, true)).join("")}${busy.join("")}</div>` : ""}
     <div class="composer-row"><label class="btn ghost small attach">📎 Attach<input class="visually-hidden" type="file" multiple data-attach-q="${esc(q.id)}"></label>
-    <p class="hint">Notes and files go with your next Send. You can also drop files here.</p></div></div>`}
+    <p class="hint">Notes and files go with your next Send. You can also drop or paste files and screenshots here.</p></div></div>`}
     ${explore}`);
 }
 
@@ -827,6 +827,41 @@ document.addEventListener("change", (e) => {
   if (!input) return;
   uploadFiles(input.files, input.dataset.attachQ);
   input.value = "";
+});
+
+// Paste a screenshot (or a copied file) into any text box: it is attached the
+// way a dropped file is. In a question's answer or discussion box it goes to that
+// question; elsewhere to the whole grill. Clipboard images arrive as
+// "image.png", so each gets a timestamped name the agent can tell apart.
+function pastedName(f) {
+  if (f.name && f.name !== "image.png") return f.name;
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const base = `screenshot-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "");
+  const taken = new Set([...meta.uploads.map((u) => u.name), ...uploading.map((u) => u.name)]);
+  let name = `${base}.${ext}`;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}.${ext}`;
+  return name;
+}
+document.addEventListener("paste", (e) => {
+  if (!S || S.finished) return;
+  const key = e.target.dataset?.key;
+  if (!key) return;
+  const cd = e.clipboardData;
+  const files = [...(cd?.files || [])];
+  // Rich copies (Word, web pages) carry text plus a picture of it: paste the text.
+  if (!files.length || cd.getData("text/plain")) return;
+  e.preventDefault();
+  const [kind, id] = key.split(/:(.*)/s);
+  const q = kind === "note" || kind === "text" || kind === "opt" ? id.split(":")[0] : null;
+  const named = files.map((f) => {
+    const name = pastedName(f);
+    uploading.push({ name, q }); // reserve the name before the next one is picked
+    return new File([f], name, { type: f.type });
+  });
+  uploading = uploading.filter((u) => !named.some((f) => f.name === u.name));
+  uploadFiles(named, q);
 });
 
 // Drag files anywhere on the page. A counter copes with dragenter/leave firing

@@ -129,7 +129,8 @@ its URL.
   Markdown, text, code, Word (`.docx`), PDF and images, up to 25 MB each. PDF text needs
   `pdftotext` installed. The files go to the agent with your next Send. It summarises each one
   under **Sources** and tags the questions it affects. You can also attach a file to one
-  question from its discussion panel.
+  question from its discussion panel, or paste a screenshot straight into its discussion or
+  answer box: it is attached to that question as `screenshot-<date>-<time>.png`.
 - **Discuss:** the right-hand panel holds a thread for each question. Your note goes with the
   next Send. Drag the divider to make the panel wider.
 - **Defer** or **Reopen** a question at any time.

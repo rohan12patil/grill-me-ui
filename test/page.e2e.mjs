@@ -115,10 +115,24 @@ try {
   // Wait for the finished upload (a removable chip), not the "Uploading…" placeholder.
   await page.waitForSelector('#side .att:has(button[aria-label="Remove wallets.md"])');
   await page.waitForFunction(() => /Q2 1 file/.test(document.querySelector("#staged-summary").textContent));
+  // Paste a screenshot into the discussion box: it attaches to Q2 with a timestamped
+  // name. A paste that also carries text (a rich copy) pastes the text only.
+  const pasteImage = (withText) =>
+    page.evaluate((withText) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "image.png", { type: "image/png" }));
+      if (withText) dt.setData("text/plain", "copied text");
+      document.querySelector('[data-key="note:q2"]').dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, withText);
+  await pasteImage(true);
+  await pasteImage(false);
+  await page.waitForFunction(() => /Q2 2 files/.test(document.querySelector("#staged-summary").textContent));
   await page.click("#btn-send");
   const att = JSON.parse(cli(["wait", "--session", session, "--after", String(up.seq), "--timeout", "5"]));
   assert.equal(att.actions[0].q, "q2");
   assert.equal(att.actions[0].files[0].name, "wallets.md");
+  assert.match(att.actions[0].files[1].name, /^screenshot-\d{4}-\d\d-\d\d-\d{6}\.png$/);
+  assert.equal(att.actions[0].files.length, 2);
   cli(["patch", "--session", session], JSON.stringify({ agent: { status: "waiting", handled: att.seq } }));
   await page.waitForSelector('#side .atts[aria-label="Files attached to this question"] >> text=wallets.md');
 
