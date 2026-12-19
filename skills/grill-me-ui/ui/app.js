@@ -164,6 +164,10 @@ const agentBusy = () => S?.agent?.status === "working" || (lastSent && (S?.agent
 
 function render() {
   if (!S) return;
+  if (drafts.fresh?.includes(drafts.selected)) {
+    drafts.fresh = drafts.fresh.filter((id) => id !== drafts.selected);
+    saveDrafts();
+  }
   const active = document.activeElement;
   const focusKey = active?.dataset?.key;
   const sel = focusKey ? [active.selectionStart, active.selectionEnd] : null;
@@ -193,16 +197,15 @@ function renderHeader() {
   $("#intent").hidden = !S.intent;
 
   const pill = $("#agent-status");
-  if (S.finished) {
-    pill.className = "pill done";
-    pill.textContent = "Finished";
-  } else if (S.agent.status === "working") {
-    pill.className = "pill working";
-    pill.textContent = "Agent working";
-  } else {
-    pill.className = "pill";
-    pill.textContent = "Agent waiting for you";
-  }
+  const working = !S.finished && S.agent.status === "working";
+  if (S.finished) setPill("pill done", "Finished");
+  else if (working) setPill("pill working", "Agent working", elapsed(S.agent.since));
+  else if (queuedOnly()) setPill("pill", "Sent · waiting for the agent");
+  else setPill("pill", "Agent waiting for you");
+
+  // An indeterminate bar under the header while the agent is on your last Send.
+  // The agent reports no percentage, so the bar only shows that work is going on.
+  $("#work-bar").hidden = !(working || (agentBusy() && !queuedOnly() && !S.finished));
 
   const banner = $("#banner");
   const showWarn = !S.finished && meta.listener && meta.listener.listening === false && S.agent.status !== "working";
@@ -228,6 +231,35 @@ function renderHeader() {
   document.querySelector(".file-btn").hidden = !!S.finished;
 }
 
+// The pill is a live region: write its label only when it changes, and keep the
+// ticking timer in an aria-hidden span so screen readers are not re-told each poll.
+function setPill(cls, label, time = "") {
+  const pill = $("#agent-status");
+  pill.className = cls;
+  let l = pill.querySelector(".l"), t = pill.querySelector(".time");
+  if (!l) {
+    pill.replaceChildren();
+    l = pill.appendChild(document.createElement("span"));
+    l.className = "l";
+    t = pill.appendChild(document.createElement("span"));
+    t.className = "time";
+    t.setAttribute("aria-hidden", "true");
+  }
+  if (l.textContent !== label) l.textContent = label;
+  t.textContent = time ? ` · ${time}` : "";
+}
+
+// m:ss since an ISO time, or "" if there is none.
+function elapsed(since) {
+  const ms = Date.now() - Date.parse(since || "");
+  if (!(ms >= 0)) return "";
+  const s = Math.floor(ms / 1000);
+  return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
+// Sent, but no agent is listening to pick it up: nothing is being worked on.
+const queuedOnly = () => !!lastSent && S?.agent?.status !== "working" && meta.listener?.listening === false && (S?.agent?.handled ?? 0) < lastSent.seq;
+
 function markFor(q) {
   if (drafts.staged[q.id] || (drafts.notes[q.id] || "").trim()) return ["staged", "●", "staged"];
   if (q.status === "answered") return ["answered", "✓", "answered"];
@@ -235,26 +267,55 @@ function markFor(q) {
   return [q.status, "○", q.status];
 }
 
+// How far the grill has got: answered, staged for the next Send, and deferred,
+// out of every question asked so far.
+function renderProgress(qs) {
+  const el = $("#progress");
+  el.hidden = !qs.length;
+  if (!qs.length) return;
+  const total = qs.length;
+  const answered = qs.filter((q) => q.status === "answered").length;
+  const deferred = qs.filter((q) => q.status === "deferred").length;
+  const staged = qs.filter((q) => q.status !== "answered" && q.status !== "deferred" && drafts.staged[q.id]?.type === "answer").length;
+  const pct = (n) => `${((n / total) * 100).toFixed(2)}%`;
+  const extra = [staged && `${staged} staged`, deferred && `${deferred} deferred`].filter(Boolean).join(" · ");
+  const text = `${answered} of ${total} answered${extra ? ` · ${extra}` : ""}`;
+  el.innerHTML = trusted(`<div class="progress-head"><span class="progress-label">${answered}/${total} answered</span><span class="progress-pct">${Math.round((answered / total) * 100)}%</span></div>
+    <div class="progress-track" role="progressbar" aria-label="Questions answered" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${answered}" aria-valuetext="${esc(text)}" title="${esc(text)}">
+      <span class="seg answered"></span><span class="seg staged"></span><span class="seg deferred"></span>
+    </div>
+    ${extra ? `<p class="progress-extra">${esc(extra)}</p>` : ""}`);
+  // The CSP refuses inline style attributes; CSSOM writes are allowed.
+  el.querySelector(".seg.answered").style.width = pct(answered);
+  el.querySelector(".seg.staged").style.width = pct(staged);
+  el.querySelector(".seg.deferred").style.width = pct(deferred);
+}
+
 function renderNav() {
   const nav = $("#nav");
   const qs = ordered();
+  renderProgress(qs);
   if (!qs.length) {
     nav.innerHTML = trusted('<p class="hint">Questions appear here as the agent asks them.</p>');
     return;
   }
   const maxRound = Math.max(...qs.map((q) => q.round));
+  const fresh = new Set(drafts.fresh || []);
   let html = "";
   let round = 0;
   for (const q of qs) {
     if (q.round !== round) {
       round = q.round;
-      html += `<h2 class="round-h${round === maxRound ? " current" : ""}">Round ${round}</h2>`;
+      const n = qs.filter((x) => x.round === round && fresh.has(x.id)).length;
+      html += `<h2 class="round-h${round === maxRound ? " current" : ""}">Round ${round}${n ? ` <span class="new-count">${n} new</span>` : ""}</h2>`;
     }
     const [cls, glyph, label] = markFor(q);
+    const isNew = fresh.has(q.id);
     const lvl = q.level === "careful" || q.level === "yours" ? `<span class="lvl">${LEVEL_NAMES[q.level]}</span>` : "";
-    html += `<button type="button" class="item${q.id === drafts.selected ? " selected" : ""}" data-q="${esc(q.id)}" aria-current="${q.id === drafts.selected}">
+    html += `<button type="button" class="item${q.id === drafts.selected ? " selected" : ""}${isNew ? " new" : ""}" data-q="${esc(q.id)}" aria-current="${q.id === drafts.selected}">
       <span class="mark ${cls}" aria-label="${label}">${glyph}</span>
-      <span class="t">${md(q.title)}${lvl}</span></button>`;
+      <span class="n">${esc(q.id.toUpperCase())}</span>
+      <span class="t">${isNew ? '<span class="new-tag">New</span>' : ""}${md(q.title)}${lvl}</span></button>`;
   }
   nav.innerHTML = trusted(html);
 }
@@ -279,7 +340,7 @@ function renderSources() {
   });
   for (const n of uploading.filter((x) => !x.q)) items.push(`<div class="doc"><span class="name">${esc(n.name)}</span><span class="meta">Uploading…</span></div>`);
   el.innerHTML = trusted(fold("sources", "Sources", items.length, `
-    ${items.join("") || '<p class="hint">Drop files anywhere, or use <b>Add docs</b>, to give the agent your specs, notes or designs.</p>'}
+    ${items.join("") || '<p class="hint">Drop files anywhere, paste them into a text box, or use <b>Add docs</b> to give the agent your specs, notes or designs.</p>'}
     ${uploadError ? `<p class="hint warn" role="alert">${esc(uploadError)}</p>` : ""}`));
 }
 
@@ -455,7 +516,8 @@ function renderSide() {
         )
         .join("")}</tbody></table>`;
   } else if (lastSent?.qs.has(q.id) && agentBusy()) {
-    explore = '<p class="hint">The agent is working on this…</p>';
+    explore = `<div class="working-here"><p class="hint">The agent is working on this…</p>
+      <div class="work-bar inline" role="progressbar" aria-label="Agent working on this question"></div></div>`;
   }
   const notes = new Map((S.docs || []).map((d) => [d.id, d]));
   const attached = meta.uploads.filter((u) => u.q === q.id);
@@ -470,7 +532,7 @@ function renderSide() {
     ${S.finished ? "" : `<div class="composer" data-drop-q="${esc(q.id)}"><textarea data-key="note:${esc(q.id)}" rows="3" placeholder="Ask or push back…">${esc(drafts.notes[q.id] || "")}</textarea>
     ${stagedAtt.length || busy.length ? `<div class="atts">${stagedAtt.map((u) => attChip(u, true)).join("")}${busy.join("")}</div>` : ""}
     <div class="composer-row"><label class="btn ghost small attach">📎 Attach<input class="visually-hidden" type="file" multiple data-attach-q="${esc(q.id)}"></label>
-    <p class="hint">Notes and files go with your next Send. You can also drop files here.</p></div></div>`}
+    <p class="hint">Notes and files go with your next Send. You can also drop or paste files and screenshots here.</p></div></div>`}
     ${explore}`);
 }
 
@@ -506,7 +568,7 @@ function renderFooter() {
 
   const status = $("#send-status");
   if (sendError) status.textContent = sendError;
-  else if (S.finished) status.textContent = `Design doc: ${S.finished.doc || S.doc}`;
+  else if (S.finished) status.textContent = `Done. You can close this tab. Design doc: ${S.finished.doc || S.doc}`;
   else if (lastSent && S.agent.handled < lastSent.seq)
     status.textContent = meta.listener?.listening === false ? `Sent #${lastSent.seq} · queued until an agent listens` : `Sent #${lastSent.seq} · agent working…`;
   else status.textContent = navigator.platform.includes("Mac") ? "⌘↩ to send" : "Ctrl+↩ to send";
@@ -767,6 +829,41 @@ document.addEventListener("change", (e) => {
   input.value = "";
 });
 
+// Paste a screenshot (or a copied file) into any text box: it is attached the
+// way a dropped file is. In a question's answer or discussion box it goes to that
+// question; elsewhere to the whole grill. Clipboard images arrive as
+// "image.png", so each gets a timestamped name the agent can tell apart.
+function pastedName(f) {
+  if (f.name && f.name !== "image.png") return f.name;
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  const base = `screenshot-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "");
+  const taken = new Set([...meta.uploads.map((u) => u.name), ...uploading.map((u) => u.name)]);
+  let name = `${base}.${ext}`;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}.${ext}`;
+  return name;
+}
+document.addEventListener("paste", (e) => {
+  if (!S || S.finished) return;
+  const key = e.target.dataset?.key;
+  if (!key) return;
+  const cd = e.clipboardData;
+  const files = [...(cd?.files || [])];
+  // Rich copies (Word, web pages) carry text plus a picture of it: paste the text.
+  if (!files.length || cd.getData("text/plain")) return;
+  e.preventDefault();
+  const [kind, id] = key.split(/:(.*)/s);
+  const q = kind === "note" || kind === "text" || kind === "opt" ? id.split(":")[0] : null;
+  const named = files.map((f) => {
+    const name = pastedName(f);
+    uploading.push({ name, q }); // reserve the name before the next one is picked
+    return new File([f], name, { type: f.type });
+  });
+  uploading = uploading.filter((u) => !named.some((f) => f.name === u.name));
+  uploadFiles(named, q);
+});
+
 // Drag files anywhere on the page. A counter copes with dragenter/leave firing
 // for every child element the pointer crosses.
 let dragDepth = 0;
@@ -887,6 +984,28 @@ addEventListener("resize", () => setSide(sideWidth));
 
 // ---------- polling ----------
 
+// Questions the page has not listed before are flagged New until you open them.
+// The first questions of a grill, and those already there when this page first
+// ran, are not flagged: only ones that arrive while you work.
+function noteArrivals() {
+  const ids = S.questions.map((q) => q.id);
+  if (!drafts.known?.length) {
+    if (ids.length) {
+      drafts.known = ids;
+      saveDrafts();
+    }
+    return;
+  }
+  const known = new Set(drafts.known);
+  const added = ids.filter((id) => !known.has(id));
+  drafts.fresh = (drafts.fresh || []).filter((id) => ids.includes(id));
+  if (!added.length) return;
+  drafts.known = [...drafts.known, ...added];
+  drafts.fresh = [...drafts.fresh, ...added];
+  $("#upload-status").textContent = `${added.length} new question${added.length > 1 ? "s" : ""} from the agent.`;
+  saveDrafts();
+}
+
 async function poll() {
   try {
     const r = await api("/api/state");
@@ -896,6 +1015,7 @@ async function poll() {
     const changed = text !== stateText;
     stateText = text;
     S = r.state;
+    noteArrivals();
     if (!byId(drafts.selected)) {
       const first = ordered().find(isOpen) || ordered()[0];
       drafts.selected = first?.id || null;
@@ -918,8 +1038,14 @@ async function poll() {
     $("#agent-status").className = "pill";
     $("#agent-status").textContent = "Server offline · retrying";
   }
+  // A finished grill no longer changes, and the agent stops the server right after
+  // finishing: stop polling, so the page does not then report the server offline.
+  if (S?.finished) return;
   setTimeout(poll, POLL_MS);
 }
+
+// Tick the pill's timer each second; polls alone come every 1.2 s.
+setInterval(() => S && !S.finished && S.agent.status === "working" && renderHeader(), 1000);
 
 async function boot() {
   const saved = await api("/api/drafts").catch(() => ({}));
