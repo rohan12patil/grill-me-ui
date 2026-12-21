@@ -289,7 +289,7 @@ try {
     await p3.goto(url3);
     await p3.waitForSelector(".opt");
     assert.equal(await p3.isVisible("#banner"), false);
-    quietFor(1);
+    quietFor(3);
     await p3.waitForSelector("#banner.error-banner[role=alert]:has-text('stopped listening')");
     assert.match(await p3.textContent("#banner"), /\/grill-me-ui resume/);
     assert.match(await p3.title(), /Agent stopped/);
@@ -310,6 +310,23 @@ try {
     await shot("disconnected");
     cli(["serve", "--session", s3, "--detach"]); // same port, so the open tab reconnects
     await p3.waitForSelector("#banner:has-text('No update from the agent')");
+    // After Finish, nothing is asked of the user: no error, even with nobody listening.
+    cli(["patch", "--session", s3], JSON.stringify({ agent: { status: "waiting", handled: 1 } }));
+    quietFor(3);
+    await p3.waitForSelector("#banner.error-banner");
+    await p3.click("#btn-finish");
+    await p3.click("#confirm-finish");
+    await p3.waitForSelector("#banner", { state: "hidden" });
+    await p3.waitForFunction(() => /Grill finished\. You can close this tab\. The agent is writing the design doc to docs\//.test(document.querySelector("#send-status").textContent));
+    assert.equal(await p3.textContent("#agent-status .l"), "Grill finished");
+    await p3.waitForTimeout(2500); // several polls, nobody listening
+    assert.equal(await p3.isVisible("#banner"), false);
+    assert.doesNotMatch(await p3.title(), /⚠/);
+    await shot("finishing");
+    cli(["stop", "--session", s3]); // still no error with the server gone
+    await p3.waitForTimeout(3000);
+    assert.equal(await p3.isVisible("#banner"), false);
+    await p3.reload().catch(() => {});
     await p3.close();
   } finally {
     spawnSync(process.execPath, [CLI, "stop", "--session", s3], { env });

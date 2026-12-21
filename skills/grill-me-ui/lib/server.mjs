@@ -212,6 +212,8 @@ export function createServer({ session, monitored = false, out = process.stdout 
           uploads: listUploads(session),
           references: referencesFolder(state, listUploads(session)),
           sentUploads: [...sentUploadIds(session)],
+          // Finish is sent and saved: the agent writes the doc whether or not this tab stays open.
+          finishing: !state.finished && pending(session).some((e) => e.actions.some((a) => a.type === "finish")),
         });
       }
 
