@@ -5,7 +5,7 @@ decision at a time, until nothing is left vague. This skill moves that interview
 chat and onto a page in your browser. You answer in any order, talk through any question, and
 send your answers in batches. At the end, the agent writes a design doc you can build from.
 
-![How a grill goes: pick options, discuss a question, send, the agent replies and adds a round marked NEW, paste a screenshot, then finish and the design doc is written](docs/how-to.gif)
+![How a grill goes: say what needs to be done and add a file, press Start, pick options, discuss a question, send, the agent replies and adds a round marked NEW, paste a screenshot, then finish and the design doc is written](docs/how-to.gif)
 
 It works in Claude Code, GitHub Copilot CLI and any other agent that reads `SKILL.md` and can
 run a shell. You need Node 20 or newer. There's nothing else to install.
