@@ -136,6 +136,7 @@ async function sendActions(actions) {
     const r = await api("/api/send", { method: "POST", body: JSON.stringify({ actions }) });
     lastSent = { seq: r.seq, qs: new Set(actions.map((a) => a.q).filter(Boolean)) };
     meta.listener = r.listener || meta.listener;
+    if (actions.some((a) => a.type === "finish")) meta.finishing = true; // show it now, not at the next poll
     return true;
   } catch (err) {
     sendError = `Send failed: ${err.message}. Your staged work is kept.`;
@@ -200,6 +201,7 @@ function renderHeader() {
 
   const working = !S.finished && S.agent.status === "working";
   if (S.finished) setPill("pill done", "Finished");
+  else if (concluding()) setPill("pill done", "Grill finished");
   else if (serverDown()) setPill("pill stopped", "Page disconnected");
   else if (agentStopped()) setPill("pill stopped", "Agent not listening");
   else if (working) setPill("pill working", "Agent working", elapsed(S.agent.since));
@@ -226,9 +228,9 @@ function renderHeader() {
     vb.textContent = "Visualize";
     vb.disabled = !!S.finished;
   }
-  $("#btn-finish").hidden = !!S.finished;
-  $("#btn-docs").hidden = !!S.finished || !!S.start;
-  vb.hidden = !!S.start;
+  $("#btn-finish").hidden = !!S.finished || concluding();
+  $("#btn-docs").hidden = !!S.finished || concluding() || !!S.start;
+  vb.hidden = !!S.start || concluding();
 }
 
 // ---------- when the agent or the page's server stops ----------
@@ -237,9 +239,12 @@ const QUIET_MS = 10 * 60_000; // working this long without a sign of life is wor
 const RESUME = "/grill-me-ui resume";
 let failedPolls = 0;
 
-const serverDown = () => failedPolls >= 2 && !S?.finished;
-const agentStopped = () => !!S && !S.finished && S.agent.status !== "working" && meta.listener?.listening === false;
-const agentQuiet = () => !!S && !S.finished && S.agent.status === "working" && Date.now() - Date.parse(meta.listener?.at || "") > QUIET_MS;
+// Finish was pressed and saved. Nothing is left for the user to do, so no warning
+// applies: the agent picks the finish up even if this tab is closed.
+const concluding = () => !!S && !S.finished && !!meta.finishing;
+const serverDown = () => failedPolls >= 2 && !S?.finished && !concluding();
+const agentStopped = () => !!S && !S.finished && !concluding() && S.agent.status !== "working" && meta.listener?.listening === false;
+const agentQuiet = () => !!S && !S.finished && !concluding() && S.agent.status === "working" && Date.now() - Date.parse(meta.listener?.at || "") > QUIET_MS;
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 // What went wrong, what happens to the user's work, and how to get going again.
@@ -726,16 +731,17 @@ function renderFooter() {
     .filter(([id, t]) => t.trim() && !(drafts.staged[id]?.kind === "text"))
     .map(([id]) => id.toUpperCase());
   if (unstagedText.length) parts.push(`<span class="warn">Text in ${unstagedText.join(", ")} is not staged yet</span>`);
-  sum.innerHTML = trusted(parts.length ? parts.join("") : S.finished ? "" : '<span class="hint">Pick answers or write notes, then send them together.</span>');
+  sum.innerHTML = trusted(parts.length ? parts.join("") : S.finished || concluding() ? "" : '<span class="hint">Pick answers or write notes, then send them together.</span>');
 
   const btn = $("#btn-send");
   btn.textContent = actions.length ? `Send ${actions.length} to agent` : "Send to agent";
   btn.disabled = !actions.length || agentBusy() || !!S.finished;
-  btn.hidden = !!S.finished;
+  btn.hidden = !!S.finished || concluding();
 
   const status = $("#send-status");
   if (sendError) status.textContent = sendError;
   else if (S.finished) status.textContent = `Done. You can close this tab. Design doc: ${S.finished.doc || S.doc}`;
+  else if (concluding()) status.textContent = `Grill finished. You can close this tab. The agent is writing the design doc to ${S.doc}`;
   else if (lastSent && S.agent.handled < lastSent.seq)
     status.textContent = agentStopped() || serverDown() ? `Sent #${lastSent.seq} · queued until an agent listens` : `Sent #${lastSent.seq} · agent working…`;
   else status.textContent = navigator.platform.includes("Mac") ? "⌘↩ to send" : "Ctrl+↩ to send";
@@ -1227,7 +1233,7 @@ async function poll() {
     // Asked before our last Send landed: skip it rather than show the page as it was.
     if (lastSent && r.seq < lastSent.seq) return void setTimeout(poll, POLL_MS);
     const uploadsChanged = JSON.stringify(r.uploads) + r.sentUploads !== JSON.stringify(meta.uploads) + meta.sentUploads;
-    meta = { seq: r.seq, listener: r.listener, hasVisual: r.hasVisual, references: r.references, uploads: r.uploads || [], sentUploads: r.sentUploads || [] };
+    meta = { seq: r.seq, finishing: r.finishing, listener: r.listener, hasVisual: r.hasVisual, references: r.references, uploads: r.uploads || [], sentUploads: r.sentUploads || [] };
     const text = JSON.stringify(r.state) + (uploadsChanged ? Math.random() : "");
     const health = `${serverDown()}${agentStopped()}`;
     const changed = text !== stateText || health !== shownHealth;
