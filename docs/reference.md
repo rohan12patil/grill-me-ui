@@ -95,6 +95,10 @@ Sessions are stored in `~/.grill-me-ui/`.
   UI, a diagram for anything else. Leave feedback beside it and the agent redraws it.
 - **Progress:** the bar at the top of the question list counts answered, staged and deferred
   questions. Questions that arrive while you work are marked NEW until you open them.
+- **If the agent stops listening,** a red bar says so about 30 seconds later, with the time it
+  was last seen and the command to run in its chat: `/grill-me-ui resume`. What you send in the
+  meantime is saved. The page also says when it loses its own server, and when a working agent
+  has been silent for 10 minutes.
 - Staged work survives a reload. When you resume a grill, anything you sent while the agent
   was away is replayed.
 - **Looks:** there are two styles, each in light and dark: the default indigo one in Noto Sans,
