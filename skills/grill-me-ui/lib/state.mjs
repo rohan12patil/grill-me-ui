@@ -23,7 +23,7 @@ const fail = (msg) => {
   throw new PatchError(msg);
 };
 
-export function emptyState({ topic, intent = "", doc, project }) {
+export function emptyState({ topic, intent = "", doc, project, start = null }) {
   return {
     version: 1,
     topic,
@@ -31,7 +31,9 @@ export function emptyState({ topic, intent = "", doc, project }) {
     doc,
     project,
     created: nowIso(),
-    agent: { status: "working", since: nowIso(), handled: 0 },
+    agent: { status: start ? "waiting" : "working", since: nowIso(), handled: 0 },
+    // Set while the Start screen is up: { text } is what its text box opens with.
+    ...(start ? { start } : {}),
     note: "",
     record: { glossary: true, adr: true },
     written: [],
@@ -276,6 +278,10 @@ export function validateState(s) {
   }
 
   if (!Array.isArray(s.questions)) fail("questions must be an array");
+  if ("start" in s) {
+    if (!isObj(s.start) || typeof s.start.text !== "string") fail("start must be { text }");
+    if (s.questions.length) fail("the user has not pressed Start yet: wait for the start action before adding questions");
+  }
   const ids = new Set();
   for (const q of s.questions) {
     const where = `question ${q.id}`;
