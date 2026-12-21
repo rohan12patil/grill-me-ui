@@ -174,7 +174,7 @@ export function runningServer(dir) {
 
 // A `wait` beats every 5 s. The slack covers an agent starting its next `wait` after a
 // timeout or a patch, so the page does not report a stopped agent between two of them.
-export const LISTENER_FRESH_MS = 30_000;
+export const LISTENER_FRESH_MS = 120_000;
 
 export function touchListener(dir, extra = {}) {
   try {

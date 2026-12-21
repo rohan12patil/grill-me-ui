@@ -31,9 +31,9 @@ test("listenerOf follows the last sign of life", () => {
   fs.mkdirSync(s);
   const beat = (secondsAgo) => fs.writeFileSync(path.join(s, "listener.json"), JSON.stringify({ pid: 1, at: new Date(Date.now() - secondsAgo * 1000).toISOString() }));
   assert.equal(listenerOf(s, false).listening, false);
-  beat(10); // between two waits
+  beat(90); // between two waits, with a slow agent
   assert.equal(listenerOf(s, false).listening, true);
-  beat(60);
+  beat(150);
   assert.equal(listenerOf(s, false).listening, false);
   assert.ok(listenerOf(s, false).at);
   assert.equal(listenerOf(s, true).listening, true); // a Monitor runs the server itself

@@ -289,7 +289,7 @@ try {
     await p3.goto(url3);
     await p3.waitForSelector(".opt");
     assert.equal(await p3.isVisible("#banner"), false);
-    quietFor(1);
+    quietFor(3);
     await p3.waitForSelector("#banner.error-banner[role=alert]:has-text('stopped listening')");
     assert.match(await p3.textContent("#banner"), /\/grill-me-ui resume/);
     assert.match(await p3.title(), /Agent stopped/);
@@ -312,7 +312,7 @@ try {
     await p3.waitForSelector("#banner:has-text('No update from the agent')");
     // After Finish, nothing is asked of the user: no error, even with nobody listening.
     cli(["patch", "--session", s3], JSON.stringify({ agent: { status: "waiting", handled: 1 } }));
-    quietFor(1);
+    quietFor(3);
     await p3.waitForSelector("#banner.error-banner");
     await p3.click("#btn-finish");
     await p3.click("#confirm-finish");

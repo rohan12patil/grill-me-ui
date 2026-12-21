@@ -95,7 +95,7 @@ Sessions are stored in `~/.grill-me-ui/`.
   UI, a diagram for anything else. Leave feedback beside it and the agent redraws it.
 - **Progress:** the bar at the top of the question list counts answered, staged and deferred
   questions. Questions that arrive while you work are marked NEW until you open them.
-- **If the agent stops listening,** a red bar says so about 30 seconds later, with the time it
+- **If the agent stops listening,** a red bar says so within about 2 minutes, with the time it
   was last seen and the command to run in its chat: `/grill-me-ui resume`. What you send in the
   meantime is saved. Once you press **Finish grill** there is nothing left for you to do: the
   page says you can close the tab, and the agent writes the doc whether it is open or not. The

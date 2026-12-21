@@ -362,7 +362,7 @@ Once a finish is queued the page refuses new sends, so nothing arrives while you
    - Exit 3 is an idle timeout (default 480 s): just run `wait` again.
    - Anything else, or the `wait` was killed: run `wait` again at once; nothing sent is lost.
      If it fails twice, look at the error, recover if you can, otherwise tell the user the
-     listener stopped. The page shows them an error about 30 s after the last `wait` ended.
+     listener stopped. The page shows them an error about 2 minutes after the last `wait` ended.
    If your shell tool returns a process id for a long command instead of its output, keep that
    one `wait` alive and poll it in steps of 60 s or less; never start a second `wait`. If the
    shell cannot keep a process between calls, pass a short `--timeout` (for example 50) and
