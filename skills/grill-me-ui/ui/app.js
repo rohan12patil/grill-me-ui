@@ -194,25 +194,22 @@ function render() {
 
 function renderHeader() {
   $("#topic").textContent = S.topic;
-  document.title = `${S.topic} · grill-me-ui`;
   $("#intent").textContent = S.intent || "";
   $("#intent").title = S.intent || "";
   $("#intent").hidden = !S.intent;
 
   const working = !S.finished && S.agent.status === "working";
   if (S.finished) setPill("pill done", "Finished");
+  else if (serverDown()) setPill("pill stopped", "Page disconnected");
+  else if (agentStopped()) setPill("pill stopped", "Agent not listening");
   else if (working) setPill("pill working", "Agent working", elapsed(S.agent.since));
-  else if (queuedOnly()) setPill("pill", "Sent · waiting for the agent");
   else setPill("pill", "Agent waiting for you");
 
   // An indeterminate bar under the header while the agent is on your last Send.
   // The agent reports no percentage, so the bar only shows that work is going on.
-  $("#work-bar").hidden = !(working || (agentBusy() && !queuedOnly() && !S.finished));
+  $("#work-bar").hidden = serverDown() || !(working || (agentBusy() && !queuedOnly() && !S.finished));
 
-  const banner = $("#banner");
-  const showWarn = !S.finished && meta.listener && meta.listener.listening === false && S.agent.status !== "working";
-  banner.hidden = !showWarn;
-  if (showWarn) banner.innerHTML = trusted('<span class="dot" aria-hidden="true"></span>No agent is listening. Sends will queue until it resumes.');
+  renderBanner();
 
   $("#btn-terms").hidden = !(S.terms && S.terms.length);
   $("#btn-terms").textContent = S.terms?.length ? `Glossary (${S.terms.length})` : "Glossary";
@@ -233,6 +230,61 @@ function renderHeader() {
   $("#btn-docs").hidden = !!S.finished || !!S.start;
   vb.hidden = !!S.start;
 }
+
+// ---------- when the agent or the page's server stops ----------
+
+const QUIET_MS = 10 * 60_000; // working this long without a sign of life is worth a warning
+const RESUME = "/grill-me-ui resume";
+let failedPolls = 0;
+
+const serverDown = () => failedPolls >= 2 && !S?.finished;
+const agentStopped = () => !!S && !S.finished && S.agent.status !== "working" && meta.listener?.listening === false;
+const agentQuiet = () => !!S && !S.finished && S.agent.status === "working" && Date.now() - Date.parse(meta.listener?.at || "") > QUIET_MS;
+const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+// What went wrong, what happens to the user's work, and how to get going again.
+function trouble() {
+  const how = `In your agent's chat, run <code>${RESUME}</code> <button type="button" class="small ghost" data-copy="${RESUME}">Copy</button>`;
+  if (serverDown())
+    return { error: true, title: "Page disconnected", html: `<b>This page has lost its connection.</b> Keep this tab open so your unsent answers stay here. ${how}` };
+  if (agentStopped()) {
+    const since = meta.listener.at ? ` It was last seen at ${clock(meta.listener.at)}.` : "";
+    const work = (meta.seq || 0) > (S.agent.handled || 0)
+      ? "Your last Send is saved, but the agent has not read it."
+      : "You can still send answers. They are saved, but nobody reads them until it is back.";
+    return { error: true, title: "Agent stopped", html: `<b>The agent has stopped listening.</b>${since} ${work} ${how}` };
+  }
+  if (agentQuiet())
+    return { error: false, title: "", html: `<b>No update from the agent since ${clock(meta.listener.at)}.</b> It may still be working. If its chat shows it has stopped, your answers are saved. ${how}` };
+  return null;
+}
+
+// Written only when it changes: it is a live region, and this runs on every poll.
+let bannerHtml = "";
+function renderBanner() {
+  const t = trouble();
+  const banner = $("#banner");
+  document.title = `${t?.title ? `⚠ ${t.title} · ` : ""}${S ? `${S.topic} · ` : ""}grill-me-ui`;
+  const html = t ? `<span class="dot" aria-hidden="true"></span>${t.html}` : "";
+  if (html === bannerHtml) return;
+  bannerHtml = html;
+  banner.className = t?.error ? "error-banner" : "";
+  banner.setAttribute("role", t?.error ? "alert" : "status");
+  banner.hidden = !t;
+  banner.innerHTML = trusted(html);
+}
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  try {
+    await navigator.clipboard.writeText(b.dataset.copy);
+    b.textContent = "Copied";
+  } catch {
+    b.textContent = "Press Ctrl+C";
+    getSelection().selectAllChildren(b.previousElementSibling);
+  }
+});
 
 // The pill is a live region: write its label only when it changes, and keep the
 // ticking timer in an aria-hidden span so screen readers are not re-told each poll.
@@ -628,6 +680,8 @@ function renderSide() {
           <td><ul>${(r.cons || []).map((c) => `<li>${md(c)}</li>`).join("")}</ul></td></tr>`,
         )
         .join("")}</tbody></table>`;
+  } else if (lastSent?.qs.has(q.id) && agentBusy() && (serverDown() || agentStopped())) {
+    explore = '<p class="hint">Sent. The agent has not read this yet.</p>';
   } else if (lastSent?.qs.has(q.id) && agentBusy()) {
     explore = `<div class="working-here"><p class="hint">The agent is working on this…</p>
       <div class="work-bar inline" role="progressbar" aria-label="Agent working on this question"></div></div>`;
@@ -683,7 +737,7 @@ function renderFooter() {
   if (sendError) status.textContent = sendError;
   else if (S.finished) status.textContent = `Done. You can close this tab. Design doc: ${S.finished.doc || S.doc}`;
   else if (lastSent && S.agent.handled < lastSent.seq)
-    status.textContent = meta.listener?.listening === false ? `Sent #${lastSent.seq} · queued until an agent listens` : `Sent #${lastSent.seq} · agent working…`;
+    status.textContent = agentStopped() || serverDown() ? `Sent #${lastSent.seq} · queued until an agent listens` : `Sent #${lastSent.seq} · agent working…`;
   else status.textContent = navigator.platform.includes("Mac") ? "⌘↩ to send" : "Ctrl+↩ to send";
   $("#btn-finish").disabled = agentBusy();
 }
@@ -1165,15 +1219,19 @@ function noteArrivals() {
   saveDrafts();
 }
 
+let shownHealth = "";
 async function poll() {
   try {
     const r = await api("/api/state");
+    failedPolls = 0;
     // Asked before our last Send landed: skip it rather than show the page as it was.
     if (lastSent && r.seq < lastSent.seq) return void setTimeout(poll, POLL_MS);
     const uploadsChanged = JSON.stringify(r.uploads) + r.sentUploads !== JSON.stringify(meta.uploads) + meta.sentUploads;
     meta = { seq: r.seq, listener: r.listener, hasVisual: r.hasVisual, references: r.references, uploads: r.uploads || [], sentUploads: r.sentUploads || [] };
     const text = JSON.stringify(r.state) + (uploadsChanged ? Math.random() : "");
-    const changed = text !== stateText;
+    const health = `${serverDown()}${agentStopped()}`;
+    const changed = text !== stateText || health !== shownHealth;
+    shownHealth = health;
     stateText = text;
     S = r.state;
     noteArrivals();
@@ -1196,8 +1254,11 @@ async function poll() {
       renderFooter();
     }
   } catch {
-    $("#agent-status").className = "pill";
-    $("#agent-status").textContent = "Server offline · retrying";
+    failedPolls++;
+    if (S && failedPolls === 2) {
+      shownHealth = "";
+      render();
+    } else renderBanner();
   }
   // A finished grill no longer changes, and the agent stops the server right after
   // finishing: stop polling, so the page does not then report the server offline.

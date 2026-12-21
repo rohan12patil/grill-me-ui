@@ -24,7 +24,20 @@ export function readJson(file, fallback = undefined) {
 export function writeJsonAtomic(file, value) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
-  fs.renameSync(tmp, file);
+  // Windows refuses the rename while another process has the target open, and the page's
+  // server reads these files all the time. Those reads are short, so try again.
+  const giveUp = Date.now() + 2000;
+  for (;;) {
+    try {
+      return fs.renameSync(tmp, file);
+    } catch (err) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(err.code) || Date.now() > giveUp) {
+        fs.rmSync(tmp, { force: true });
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 + Math.random() * 20);
+    }
+  }
 }
 
 export function slugify(text, max = 48) {

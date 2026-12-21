@@ -266,12 +266,54 @@ try {
   assert.equal(violations, 0);
 
   // Finished: the page says it can be closed and stops polling, so stopping the
-  // server afterwards does not turn the pill into "Server offline".
+  // server afterwards does not report the page as disconnected.
   cli(["patch", "--session", session], JSON.stringify({ finished: { doc: "docs/e2e-design.md" } }));
   await page.waitForFunction(() => /Done\. You can close this tab\. Design doc: docs\/e2e-design\.md/.test(document.querySelector("#send-status").textContent));
   cli(["stop", "--session", session]);
   await page.waitForTimeout(3000);
   assert.equal(await page.textContent("#agent-status"), "Finished");
+
+  // When the listener stops, the page says so; it recovers when an agent is back.
+  const s3 = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "Quiet agent"], { env, encoding: "utf8", cwd: PROJECT })).session;
+  cli(["patch", "--session", s3], JSON.stringify({ agent: { status: "waiting" }, questions: [{ id: "q1", round: 1, title: "First?", options: [{ k: "A", text: "a" }], rec: { option: "A" } }] }));
+  const url3 = JSON.parse(cli(["serve", "--session", s3, "--detach", "--port", "0"])).url;
+  const quietFor = (min) => {
+    const t = new Date(Date.now() - min * 60_000);
+    fs.rmSync(path.join(s3, "listener.json"), { force: true });
+    fs.utimesSync(path.join(s3, "state.json"), t, t);
+  };
+  try {
+    const p3 = await browser.newPage();
+    p3.on("pageerror", (e) => errors.push(e.message));
+    const shot = async (name) => process.env.E2E_SHOTS && p3.screenshot({ path: path.join(process.env.E2E_SHOTS, `${name}.png`) });
+    await p3.goto(url3);
+    await p3.waitForSelector(".opt");
+    assert.equal(await p3.isVisible("#banner"), false);
+    quietFor(1);
+    await p3.waitForSelector("#banner.error-banner[role=alert]:has-text('stopped listening')");
+    assert.match(await p3.textContent("#banner"), /\/grill-me-ui resume/);
+    assert.match(await p3.title(), /Agent stopped/);
+    assert.equal(await p3.textContent("#agent-status .l"), "Agent not listening");
+    await p3.fill('[data-key="note:q1"]', "Still there?");
+    await p3.click("#btn-send"); // still saved
+    await p3.waitForSelector("#banner:has-text('Your last Send is saved')");
+    await p3.waitForSelector("#side:has-text('has not read this yet')");
+    assert.equal(await p3.isVisible("#side .work-bar"), false);
+    await shot("stopped");
+    cli(["wait", "--session", s3, "--after", "0", "--timeout", "5"]);
+    await p3.waitForSelector("#banner", { state: "hidden" });
+    quietFor(11); // working, but silent
+    await p3.waitForSelector("#banner[role=status]:has-text('No update from the agent')");
+    await shot("quiet");
+    cli(["stop", "--session", s3]);
+    await p3.waitForSelector("#banner.error-banner:has-text('lost its connection')");
+    await shot("disconnected");
+    cli(["serve", "--session", s3, "--detach"]); // same port, so the open tab reconnects
+    await p3.waitForSelector("#banner:has-text('No update from the agent')");
+    await p3.close();
+  } finally {
+    spawnSync(process.execPath, [CLI, "stop", "--session", s3], { env });
+  }
 
   assert.deepEqual(errors, []);
   console.log("page e2e: ok");

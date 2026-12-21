@@ -172,25 +172,33 @@ export function runningServer(dir) {
   return info;
 }
 
-export const LISTENER_FRESH_MS = 20_000;
+// A `wait` beats every 5 s. The slack covers an agent starting its next `wait` after a
+// timeout or a patch, so the page does not report a stopped agent between two of them.
+export const LISTENER_FRESH_MS = 30_000;
 
 export function touchListener(dir, extra = {}) {
-  writeJsonAtomic(files(dir).listener, { pid: process.pid, at: nowIso(), ...extra });
+  try {
+    writeJsonAtomic(files(dir).listener, { pid: process.pid, at: nowIso(), ...extra });
+  } catch {
+    /* a missed heartbeat must never stop the listener itself; the next one is 5 s away */
+  }
 }
 
 // Is an agent likely to see a Send right now? A foreground `serve` (a Monitor)
-// counts by itself; otherwise a fresh `wait` heartbeat or a recent patch does.
+// counts by itself; otherwise a fresh `wait` heartbeat or a recent patch does. `at` is
+// the agent's last sign of life, which the page also uses to spot one that went quiet.
 export function listenerOf(dir, serveIsMonitored) {
-  if (serveIsMonitored) return { listening: true, via: "monitor" };
   const signs = [];
   const l = readJson(files(dir).listener, null);
-  if (l && pidAlive(l.pid)) signs.push({ via: "wait", t: Date.parse(l.at) });
+  if (l) signs.push({ via: "wait", t: Date.parse(l.at) });
   try {
     signs.push({ via: "patch", t: fs.statSync(files(dir).state).mtimeMs });
   } catch {
     /* no state */
   }
   const last = signs.filter((s) => Number.isFinite(s.t)).sort((a, b) => b.t - a.t)[0];
+  const at = last && new Date(last.t).toISOString();
+  if (serveIsMonitored) return { listening: true, via: "monitor", at };
   if (!last) return { listening: false, via: null };
-  return { listening: Date.now() - last.t <= LISTENER_FRESH_MS, via: last.via, at: new Date(last.t).toISOString() };
+  return { listening: Date.now() - last.t <= LISTENER_FRESH_MS, via: last.via, at };
 }
