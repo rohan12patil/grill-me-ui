@@ -21,7 +21,7 @@
     </div>
     <div class="top-actions">
       <span id="agent-status" class="pill" role="status" aria-live="polite"></span>
-      <label class="btn ghost file-btn">Add docs<input id="file-input" class="visually-hidden" type="file" multiple></label>
+      <button id="btn-docs" class="ghost" type="button" aria-haspopup="dialog">Add docs</button>
       <button id="btn-terms" class="ghost" type="button" aria-haspopup="dialog" hidden>Glossary</button>
       <button id="btn-levels" class="ghost" type="button" aria-haspopup="dialog" hidden>Levels</button>
       <button id="btn-visual" class="ghost" type="button">Visualize</button>
@@ -33,6 +33,30 @@
     </div>
     <div id="work-bar" class="work-bar" role="progressbar" aria-label="Agent working" hidden></div>
   </header>
+
+  <main id="start" hidden>
+    <form id="start-form" novalidate>
+      <h2><label for="start-text">What needs to be done?</label></h2>
+      <p class="hint" id="start-hint">Describe the plan, feature or workflow. The agent reads this and your files, then asks its questions.</p>
+      <textarea id="start-text" data-key="start-text" rows="6" aria-describedby="start-hint start-error" placeholder="For example: let shoppers pay without creating an account"></textarea>
+      <p id="start-error" class="error" role="alert"></p>
+      <h3>Files <span class="optional">optional</span></h3>
+      <label class="drop"><b>Drop documents, images or videos here</b><span>or click to choose files, or paste a screenshot</span>
+        <input class="visually-hidden" type="file" multiple data-add-files></label>
+      <p class="hint" data-refs-note></p>
+      <ul class="refs-list" data-refs-list aria-label="Files added"></ul>
+      <details class="fold" data-fold="start-options" id="start-options">
+        <summary><h3>Options</h3></summary>
+        <div class="fold-body">
+          <label for="start-doc">Design doc</label>
+          <input id="start-doc" type="text" data-key="start-doc" autocomplete="off" spellcheck="false" placeholder="docs/<date>-<topic>-design.md">
+          <label class="toggle"><input type="checkbox" id="start-glossary" checked> Write settled terms to <code>GLOSSARY.md</code></label>
+          <label class="toggle"><input type="checkbox" id="start-adr" checked> Write big decisions to <code>docs/adr/</code></label>
+        </div>
+      </details>
+      <div class="start-actions"><button id="btn-start" class="primary" type="submit">Start</button><span class="hint" id="start-key"></span></div>
+    </form>
+  </main>
 
   <div class="layout">
     <div class="rail">
@@ -60,7 +84,7 @@
     </div>
   </footer>
 
-  <div id="dropzone" hidden aria-hidden="true"><div>Drop files to add them to this grill<small>Markdown, text, code, Word (.docx), PDF and images · up to 25 MB each</small></div></div>
+  <div id="dropzone" hidden aria-hidden="true"><div>Drop files to add them to this grill<small>Markdown, text, code, Word (.docx), PDF, images and videos</small></div></div>
   <div id="upload-status" class="visually-hidden" role="status" aria-live="polite"></div>
 
   <dialog id="dialog" aria-labelledby="dialog-title" closedby="any">
@@ -69,6 +93,16 @@
       <div id="dialog-body"></div>
       <div class="dialog-actions" id="dialog-actions"><button class="ghost" value="close">Close</button></div>
     </form>
+  </dialog>
+
+  <dialog id="docs-dialog" aria-labelledby="docs-title" closedby="any">
+    <h2 id="docs-title">Add docs</h2>
+    <label class="drop"><b>Drop documents, images or videos here</b><span>or click to choose files, or paste a screenshot</span>
+      <input id="file-input" class="visually-hidden" type="file" multiple data-add-files autofocus></label>
+    <p class="hint">Videos up to 500 MB, everything else up to 25 MB.</p>
+    <p class="hint" data-refs-note></p>
+    <ul class="refs-list" data-refs-list aria-label="Files added"></ul>
+    <form method="dialog" class="dialog-actions"><button class="primary" value="close">Done</button></form>
   </dialog>
 
   <script type="module" src="/app.js"></script>

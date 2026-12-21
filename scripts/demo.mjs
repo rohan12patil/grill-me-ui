@@ -19,13 +19,13 @@ fs.mkdirSync(PROJECT, { recursive: true });
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "grill-me-ui", "bin", "grill.mjs");
 const { session } = createSession({
-  topic: "Checkout redesign",
-  intent: "Cut cart abandonment on mobile without losing account sign-ups.",
+  topic: "Checkout redesign: cut cart abandonment on mobile without losing account sign-ups",
+  start: true,
   cwd: PROJECT,
 });
 
-patchSession(session, {
-  agent: { status: "waiting" },
+// Round 1, posted once Start is pressed.
+const ROUND_1 = {
   terms: [{ term: "Guest checkout", def: "Paying without creating an account first.", avoid: ["anonymous order"] }],
   questions: [
     {
@@ -55,7 +55,7 @@ patchSession(session, {
       rec: { option: "B", why: "It reads as the last step without sounding like a charge happens on tap." },
     },
   ],
-});
+};
 
 const serve = spawn(process.execPath, [CLI, "serve", "--session", session, "--open"], { stdio: ["ignore", "pipe", "inherit"] });
 serve.stdout.on("data", (b) => {
@@ -82,6 +82,7 @@ for (;;) {
   if (!ev) continue;
   patchSession(session, { agent: { status: "working" } });
   await sleep(900);
+  if (ev.actions.some((a) => a.type === "start")) patchSession(session, ROUND_1);
   const questions = [];
   const docs = [];
   let finished = null;
@@ -96,7 +97,7 @@ for (;;) {
       questions.push({ id: a.q, explore: { rows: q.options.map((o) => ({ option: o.k, pros: [`${o.k} is simple to explain`, "Fits the current flow"], cons: ["Demo data: a real agent is specific here"] })) } });
     } else if (a.type === "docs") {
       for (const f of a.files)
-        docs.push({ id: f.id, name: f.name, status: f.text ? "read" : "unreadable", summary: f.text ? `Demo agent read ${f.chars.toLocaleString()} characters. A real agent summarises what it settles.` : "Demo agent cannot open this kind of file." });
+        docs.push({ id: f.id, name: f.name, status: f.text || f.frames?.length ? "read" : "unreadable", summary: f.text ? `Demo agent read ${f.chars.toLocaleString()} characters. A real agent summarises what it settles.` : f.frames?.length ? `Demo agent got ${f.note}.` : "Demo agent cannot open this kind of file." });
       const target = a.q || "q1";
       const names = a.files.map((f) => f.name).join(", ");
       questions.push({

@@ -26,7 +26,9 @@ const PORT_RANGE = [4870, 4899];
 
 const HELP = `grill-me-ui
 
-  new      --topic T [--intent I] [--doc P]       create a session, print {"session":...}
+  new      --topic T [--intent I] [--doc P] [--start]
+                                                  create a session, print {"session":...}; --start opens the
+                                                  Start screen first (T is optional and fills its text box)
   serve    --session DIR [--port N] [--open] [--detach]
                                                   serve the page; print one line per Send
   url      --session DIR [--timeout S]            print the running server's URL
@@ -107,11 +109,12 @@ async function cmdNew() {
     topic: { type: "string" },
     intent: { type: "string" },
     doc: { type: "string" },
+    start: { type: "boolean" },
     "no-glossary": { type: "boolean" },
     "no-adr": { type: "boolean" },
   });
   try {
-    const made = createSession({ topic: v.topic, intent: v.intent, doc: v.doc });
+    const made = createSession({ topic: v.topic, intent: v.intent, doc: v.doc, start: v.start });
     if (v["no-glossary"] || v["no-adr"]) patchSession(made.session, { record: { glossary: !v["no-glossary"], adr: !v["no-adr"] } });
     out({ ...made, scratch: makeScratch(readState(made.session).project) });
   } catch (err) {

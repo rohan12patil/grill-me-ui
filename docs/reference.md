@@ -79,9 +79,13 @@ Sessions are stored in `~/.grill-me-ui/`.
 
 ## The page
 
-- **Docs and screenshots:** drop files anywhere on the page or use **Add docs**. It takes
-  Markdown, text, code, Word (`.docx`), PDF and images, up to 25 MB each. PDF text needs
-  `pdftotext` installed. The agent summarises each file under **Sources** and tags the
+- **Start screen:** every grill begins here. The topic you typed, if any, is already in the
+  text box. **Options** sets where the design doc goes and switches the glossary and decision
+  records on or off. The agent starts reading when you press **Start**.
+- **Docs and screenshots:** use **Add docs**, or drop files anywhere on the page. It takes
+  Markdown, text, code, Word (`.docx`), PDF and images up to 25 MB each, and videos up to
+  500 MB. PDF text needs `pdftotext` installed. For a video the agent looks at up to 12 still
+  frames, which needs `ffmpeg` installed; the sound isn't read. The agent summarises each file under **Sources** and tags the
   questions it affects. Files attached in a question's discussion, or screenshots pasted into
   its text boxes, go to that question. A pasted screenshot is named
   `screenshot-<date>-<time>.png`.
@@ -97,6 +101,14 @@ Sessions are stored in `~/.grill-me-ui/`.
   and Terminal, in Roboto Mono with lime on near-black. The button at the right end of the
   header cycles through all four and the page remembers your choice. If the light or dark
   setting matches your system's, the page follows the system again.
+
+## References
+
+Files you add are saved in the project, in `docs/references/<date>-<topic>/`, when you press
+**Start** or **Send to agent**. Until then they wait outside the project, and removing one leaves
+no trace. The skill never commits anything, but git can see this folder, so check it for private
+files before you commit. GitHub rejects files over 100 MB, so larger ones are listed in
+`docs/references/.gitignore` and stay on your computer.
 
 ## Glossary and decision records
 
@@ -132,7 +144,7 @@ short-lived patch files, and that folder ignores itself in git.
 The CLI is `bin/grill.mjs` inside the skill folder. The agent runs it; you rarely need to.
 
 ```
-node bin/grill.mjs new      --topic T [--intent I] [--doc P] [--no-glossary] [--no-adr]
+node bin/grill.mjs new      [--start] --topic T [--intent I] [--doc P] [--no-glossary] [--no-adr]   (--topic is optional with --start)
 node bin/grill.mjs serve    --session DIR [--port N] [--open] [--detach]
 node bin/grill.mjs url      --session DIR [--timeout S]
 node bin/grill.mjs patch    --session DIR [--file P]          (stdin when --file is left out)

@@ -12,6 +12,7 @@ const TEXT_EXT = new Set([
   "c", "h", "cpp", "hpp", "cs", "php", "sh", "ps1", "sql", "graphql", "proto", "vue", "svelte", "env.example", "log",
 ]);
 const IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
+const VIDEO_EXT = new Set(["mp4", "m4v", "mov", "webm", "mkv", "avi"]);
 
 export const ext = (name) => (String(name).toLowerCase().match(/\.([a-z0-9.]+)$/)?.[1] || "").split(".").pop();
 
@@ -21,6 +22,7 @@ export function kindOf(name) {
   if (e === "docx") return "docx";
   if (e === "pdf") return "pdf";
   if (IMAGE_EXT.has(e)) return "image";
+  if (VIDEO_EXT.has(e)) return "video";
   return "other";
 }
 

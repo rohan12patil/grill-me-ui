@@ -23,7 +23,7 @@ let meta = { seq: 0, listener: { listening: true }, hasVisual: false, uploads: [
 let uploading = []; // names being uploaded right now
 let uploadError = "";
 let stateText = "";
-let drafts = { selected: null, staged: {}, texts: {}, notes: {}, visualNote: "", view: "questions", docs: [], record: null };
+let drafts = { selected: null, staged: {}, texts: {}, notes: {}, visualNote: "", view: "questions", docs: [], record: null, start: null };
 let lastSent = null; // { seq, qs: Set }
 let sendError = "";
 let finishing = false;
@@ -173,6 +173,9 @@ function render() {
   const sel = focusKey ? [active.selectionStart, active.selectionEnd] : null;
 
   renderHeader();
+  renderRefs();
+  renderStart();
+  if (S.start) return;
   renderNav();
   renderMain();
   renderSide();
@@ -196,7 +199,6 @@ function renderHeader() {
   $("#intent").title = S.intent || "";
   $("#intent").hidden = !S.intent;
 
-  const pill = $("#agent-status");
   const working = !S.finished && S.agent.status === "working";
   if (S.finished) setPill("pill done", "Finished");
   else if (working) setPill("pill working", "Agent working", elapsed(S.agent.since));
@@ -228,7 +230,8 @@ function renderHeader() {
     vb.disabled = !!S.finished;
   }
   $("#btn-finish").hidden = !!S.finished;
-  document.querySelector(".file-btn").hidden = !!S.finished;
+  $("#btn-docs").hidden = !!S.finished || !!S.start;
+  vb.hidden = !!S.start;
 }
 
 // The pill is a live region: write its label only when it changes, and keep the
@@ -259,6 +262,116 @@ function elapsed(since) {
 
 // Sent, but no agent is listening to pick it up: nothing is being worked on.
 const queuedOnly = () => !!lastSent && S?.agent?.status !== "working" && meta.listener?.listening === false && (S?.agent?.handled ?? 0) < lastSent.seq;
+
+// ---------- files: the Docs screen and the Start screen share this list ----------
+
+const fileUrl = (u) => `/api/uploads/${u.id}/file`;
+const fileExt = (name) => (String(name).match(/\.([a-z0-9]{1,5})$/i)?.[1] || "file").toUpperCase();
+let refsHtml = "";
+
+function renderRefs() {
+  const notes = new Map((S.docs || []).map((d) => [d.id, d]));
+  const card = (name, preview, meta, extra = "") => `<li class="file"><span class="preview" data-ext="${esc(fileExt(name))}">${preview}</span>
+    <span class="name" title="${esc(name)}">${esc(name)}</span><span class="meta">${meta}</span>${extra}</li>`;
+  const items = meta.uploads.map((u) => {
+    const sent = meta.sentUploads.includes(u.id);
+    const read = notes.get(u.id);
+    const label = read ? (read.status === "unreadable" ? "Could not read" : read.status === "partial" ? "Partly read" : "Read") : sent ? "Sent" : "Ready to send";
+    const preview =
+      u.kind === "image" ? `<img src="${fileUrl(u)}" alt="" loading="lazy">`
+      : u.kind === "video" ? `<video src="${fileUrl(u)}" controls muted playsinline preload="metadata" aria-label="${esc(u.name)}"></video>` : "";
+    return card(u.name, preview, `${label} · ${fmtSize(u.size)}${u.q ? ` · ${esc(u.q.toUpperCase())}` : ""}`,
+      `${u.kind === "video" && u.note !== "video" ? `<span class="meta">${esc(u.note[0].toUpperCase() + u.note.slice(1))}</span>` : ""}
+      ${u.localOnly ? '<span class="meta warn">Over 100 MB, which GitHub rejects: kept out of git, on this computer only</span>' : ""}
+      ${sent ? "" : `<button type="button" data-remove-doc="${esc(u.id)}" aria-label="Remove ${esc(u.name)}">×</button>`}`);
+  });
+  for (const n of uploading) items.push(card(n.name, "", n.pct >= 100 ? "Reading…" : `Uploading ${n.pct || 0}%`));
+  const html = items.join("");
+  // Rebuild only on a change, so a playing video is not restarted.
+  if (html !== refsHtml) {
+    refsHtml = html;
+    for (const el of document.querySelectorAll("[data-refs-list]")) el.innerHTML = trusted(html);
+  }
+  const project = String(S.project || "").split(/[\\/]/).filter(Boolean).pop() || "your project";
+  const note = `Saved in <code>${esc(meta.references || "docs/references")}/</code> in <b>${esc(project)}</b> when you press ${S.start ? "Start" : "<b>Send to agent</b>"}. Nothing is committed for you.`;
+  for (const el of document.querySelectorAll("[data-refs-note]"))
+    el.innerHTML = trusted(note + (uploadError ? ` <span class="error" role="alert">${esc(uploadError)}</span>` : ""));
+}
+
+// A video the browser cannot play falls back to the plain file tile.
+document.addEventListener("error", (e) => {
+  if (e.target.closest?.(".preview")) e.target.remove();
+}, true);
+
+// ---------- Start screen ----------
+
+let startFilled = false;
+let starting = false;
+const startDraft = () => (drafts.start ||= { text: S.start?.text || "", doc: "", glossary: S.record?.glossary !== false, adr: S.record?.adr !== false });
+
+function renderStart() {
+  const on = !!S.start;
+  $("#start").hidden = !on;
+  document.querySelector(".layout").hidden = on;
+  document.querySelector(".bar").hidden = on;
+  document.querySelector(".skip").href = on ? "#start-text" : "#card";
+  if (!on) return;
+  if (!startFilled) {
+    // Fill the fields once; after that they belong to the user.
+    startFilled = true;
+    const d = startDraft();
+    $("#start-text").value = d.text;
+    $("#start-doc").value = d.doc;
+    $("#start-glossary").checked = d.glossary;
+    $("#start-adr").checked = d.adr;
+    $("#start-options").open = drafts.fold?.["start-options"] === true;
+    $("#start-key").textContent = navigator.platform.includes("Mac") ? "⌘↩ to start" : "Ctrl+↩ to start";
+    $("#start-text").focus();
+  }
+  $("#btn-start").disabled = starting || uploading.length > 0;
+  $("#btn-start").textContent = uploading.length ? "Waiting for files…" : starting ? "Starting…" : "Start";
+}
+
+function startError(message) {
+  $("#start-error").textContent = message;
+  $("#start-text").toggleAttribute("aria-invalid", false);
+  if (message && !startDraft().text.trim()) $("#start-text").setAttribute("aria-invalid", "true");
+}
+
+async function startGrill() {
+  if (starting || uploading.length) return;
+  const d = startDraft();
+  if (!/[\p{L}\p{N}]/u.test(d.text)) {
+    startError("Say what needs to be done first.");
+    $("#start-text").focus();
+    return;
+  }
+  startError("");
+  starting = true;
+  render();
+  const ids = (drafts.docs || []).filter((id) => meta.uploads.some((u) => u.id === id) && !meta.sentUploads.includes(id));
+  const ok = await sendActions([
+    ...(ids.length ? [{ type: "docs", ids }] : []),
+    { type: "start", text: d.text, ...(d.doc.trim() ? { doc: d.doc.trim() } : {}), record: { glossary: d.glossary, adr: d.adr } },
+  ]);
+  starting = false;
+  if (ok) {
+    drafts.start = null;
+    drafts.docs = [];
+    drafts.record = null;
+    saveDrafts();
+    delete S.start;
+  } else {
+    startError(sendError.replace(" Your staged work is kept.", ""));
+    sendError = "";
+  }
+  render();
+}
+
+$("#start-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  startGrill();
+});
 
 function markFor(q) {
   if (drafts.staged[q.id] || (drafts.notes[q.id] || "").trim()) return ["staged", "●", "staged"];
@@ -368,7 +481,7 @@ function fold(name, title, count, body) {
 // toggle does not bubble, so listen in the capture phase.
 document.addEventListener("toggle", (e) => {
   const name = e.target.dataset?.fold;
-  if (!name || (drafts.fold?.[name] !== false) === e.target.open) return;
+  if (!name || (name === "start-options" ? drafts.fold?.[name] === true : drafts.fold?.[name] !== false) === e.target.open) return;
   drafts.fold = { ...drafts.fold, [name]: e.target.open };
   saveDrafts();
 }, true);
@@ -585,13 +698,16 @@ function openDialog(title, bodyHtml, actionsHtml = '<button class="ghost" value=
 
 // closedby="any" gives light dismiss natively; this covers browsers without it.
 if (!("closedBy" in HTMLDialogElement.prototype)) {
-  $("#dialog").addEventListener("click", (e) => {
-    const d = e.currentTarget;
-    if (e.target !== d) return;
-    const r = d.getBoundingClientRect();
-    const inside = r.top <= e.clientY && e.clientY <= r.bottom && r.left <= e.clientX && e.clientX <= r.right;
-    if (!inside) d.close();
-  });
+  for (const d of document.querySelectorAll('dialog[closedby="any"]')) {
+    // Press and release must both be outside, so selecting text past the edge does not close it.
+    const outside = (e) => {
+      const r = d.getBoundingClientRect();
+      return e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right;
+    };
+    let pressed = false;
+    d.addEventListener("pointerdown", (e) => (pressed = outside(e)));
+    d.addEventListener("pointerup", (e) => pressed && outside(e) && d.close());
+  }
 }
 
 // ---------- events ----------
@@ -609,6 +725,10 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (S?.start && (e.target.id === "start-glossary" || e.target.id === "start-adr")) {
+    startDraft()[e.target.id.slice(6)] = e.target.checked;
+    return saveDrafts();
+  }
   const rec = e.target.closest("input[data-record]");
   if (rec && S) {
     const cur = S.record || { glossary: true, adr: true };
@@ -684,6 +804,7 @@ document.addEventListener("click", async (e) => {
   }
 
   if (t.id === "btn-send") return sendAll();
+  if (t.id === "btn-docs") return $("#docs-dialog").showModal();
   if (t.id === "btn-visual") {
     if (S.visual?.version) {
       drafts.view = drafts.view === "visual" ? "questions" : "visual";
@@ -745,6 +866,11 @@ document.addEventListener("input", (e) => {
     else drafts.texts[id] = e.target.value;
   } else if (kind === "note") drafts.notes[id] = e.target.value;
   else if (kind === "visual-note") drafts.visualNote = e.target.value;
+  else if (kind === "start-text" || kind === "start-doc") {
+    startDraft()[kind.slice(6)] = e.target.value;
+    if ($("#start-error").textContent) startError("");
+    return saveDrafts();
+  }
   saveDrafts();
   renderFooter();
   renderNav();
@@ -753,6 +879,8 @@ document.addEventListener("input", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
+    if (S?.start) return startGrill();
+    if ($("#docs-dialog").open) return;
     const key = e.target.dataset?.key || "";
     if (key.startsWith("text:")) {
       const q = byId(key.slice(5));
@@ -765,7 +893,7 @@ document.addEventListener("keydown", (e) => {
     if (!$("#btn-send").disabled) sendAll();
     return;
   }
-  if (e.target.matches("textarea, input:not([type=radio]):not([type=checkbox])") || $("#dialog").open) return;
+  if (e.target.matches("textarea, input:not([type=radio]):not([type=checkbox])") || document.querySelector("dialog[open]") || !S || S.start) return;
   if (e.key === "j" || e.key === "k") {
     const qs = ordered();
     const i = qs.findIndex((q) => q.id === drafts.selected);
@@ -784,44 +912,68 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- uploads ----------
 
-const MAX_UPLOAD = 25 * 1024 * 1024;
+const MB = 1024 * 1024;
+const maxFor = (name) => (/\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(name) ? 500 : 25);
+
+// XMLHttpRequest rather than fetch: it reports upload progress, which a long video needs.
+function putFile(f, q, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/uploads?name=${encodeURIComponent(f.name)}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+    xhr.setRequestHeader("content-type", "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.floor((e.loaded / e.total) * 100));
+    xhr.onerror = () => reject(new Error("the upload was interrupted"));
+    xhr.onload = () => {
+      let body = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* reported below */
+      }
+      if (xhr.status === 200) resolve(body);
+      else reject(new Error(body.error || `HTTP ${xhr.status}`));
+    };
+    xhr.send(f);
+  });
+}
 
 async function uploadFiles(fileList, q = null) {
   if (!S || S.finished) return;
   uploadError = "";
   const files = [...fileList];
   for (const f of files) {
-    if (f.size > MAX_UPLOAD) {
-      uploadError = `${f.name} is larger than 25 MB.`;
+    if (f.size > maxFor(f.name) * MB) {
+      uploadError = `${f.name} is larger than ${maxFor(f.name)} MB.`;
       continue;
     }
-    uploading.push({ name: f.name, q });
+    const job = { name: f.name, q, pct: 0 };
+    uploading.push(job);
     render();
     try {
-      const res = await fetch(`/api/uploads?name=${encodeURIComponent(f.name)}${q ? `&q=${encodeURIComponent(q)}` : ""}`, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: f,
+      const entry = await putFile(f, q, (pct) => {
+        if (pct === job.pct) return;
+        job.pct = pct;
+        renderRefs();
       });
-      const entry = await res.json();
-      if (!res.ok) throw new Error(entry.error || `HTTP ${res.status}`);
-      meta.uploads = [...meta.uploads, entry];
+      // A poll may have listed it already, while video frames were still being made.
+      meta.uploads = [...meta.uploads.filter((u) => u.id !== entry.id), entry];
       drafts.docs = [...(drafts.docs || []), entry.id];
-      $("#upload-status").textContent = `${f.name} attached${q ? ` to ${q.toUpperCase()}` : ""}. It goes to the agent with your next Send.`;
+      $("#upload-status").textContent = `${f.name} attached${q ? ` to ${q.toUpperCase()}` : ""}. It goes to the agent ${S.start ? "when you press Start" : "with your next Send"}.`;
     } catch (err) {
       uploadError = `${f.name}: ${err.message}`;
     } finally {
-      uploading = uploading.filter((n) => n.name !== f.name);
+      uploading = uploading.filter((n) => n !== job);
     }
   }
   saveDrafts();
   render();
 }
 
-$("#file-input").addEventListener("change", (e) => {
-  uploadFiles(e.target.files);
-  e.target.value = "";
-});
+for (const input of document.querySelectorAll("[data-add-files]"))
+  input.addEventListener("change", () => {
+    uploadFiles(input.files);
+    input.value = "";
+  });
 document.addEventListener("change", (e) => {
   const input = e.target.closest("input[data-attach-q]");
   if (!input) return;
@@ -846,7 +998,8 @@ function pastedName(f) {
 }
 document.addEventListener("paste", (e) => {
   if (!S || S.finished) return;
-  const key = e.target.dataset?.key;
+  // On the Start and Docs screens a file can be pasted anywhere, not just in a box.
+  const key = e.target.dataset?.key || (S.start || $("#docs-dialog").open ? "files" : "");
   if (!key) return;
   const cd = e.clipboardData;
   const files = [...(cd?.files || [])];
@@ -871,7 +1024,9 @@ const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
 document.addEventListener("dragenter", (e) => {
   if (!hasFiles(e) || S?.finished) return;
   dragDepth++;
-  $("#dropzone").hidden = false;
+  // Those screens have their own drop area, so light that up instead of the page.
+  if (S?.start || $("#docs-dialog").open) document.body.classList.add("dragging-files");
+  else $("#dropzone").hidden = false;
 });
 document.addEventListener("dragover", (e) => {
   if (hasFiles(e)) e.preventDefault();
@@ -879,13 +1034,17 @@ document.addEventListener("dragover", (e) => {
 document.addEventListener("dragleave", (e) => {
   if (!hasFiles(e)) return;
   dragDepth = Math.max(0, dragDepth - 1);
-  if (!dragDepth) $("#dropzone").hidden = true;
+  if (!dragDepth) endFileDrag();
 });
+function endFileDrag() {
+  dragDepth = 0;
+  $("#dropzone").hidden = true;
+  document.body.classList.remove("dragging-files");
+}
 document.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  dragDepth = 0;
-  $("#dropzone").hidden = true;
+  endFileDrag();
   // Dropped on a question's discussion: attach to that question.
   const zone = e.target.closest?.("#side");
   const q = zone && drafts.view !== "visual" ? drafts.selected : null;
@@ -1009,8 +1168,10 @@ function noteArrivals() {
 async function poll() {
   try {
     const r = await api("/api/state");
+    // Asked before our last Send landed: skip it rather than show the page as it was.
+    if (lastSent && r.seq < lastSent.seq) return void setTimeout(poll, POLL_MS);
     const uploadsChanged = JSON.stringify(r.uploads) + r.sentUploads !== JSON.stringify(meta.uploads) + meta.sentUploads;
-    meta = { seq: r.seq, listener: r.listener, hasVisual: r.hasVisual, uploads: r.uploads || [], sentUploads: r.sentUploads || [] };
+    meta = { seq: r.seq, listener: r.listener, hasVisual: r.hasVisual, references: r.references, uploads: r.uploads || [], sentUploads: r.sentUploads || [] };
     const text = JSON.stringify(r.state) + (uploadsChanged ? Math.random() : "");
     const changed = text !== stateText;
     stateText = text;
@@ -1049,7 +1210,7 @@ setInterval(() => S && !S.finished && S.agent.status === "working" && renderHead
 
 async function boot() {
   const saved = await api("/api/drafts").catch(() => ({}));
-  drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {}, docs: saved.docs || [], record: saved.record || null };
+  drafts = { ...drafts, ...saved, staged: saved.staged || {}, texts: saved.texts || {}, notes: saved.notes || {}, docs: saved.docs || [], record: saved.record || null, start: saved.start || null };
   poll();
 }
 boot();

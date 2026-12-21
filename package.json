@@ -12,7 +12,7 @@
     "grill-me-ui": "skills/grill-me-ui/bin/grill.mjs"
   },
   "scripts": {
-    "test": "node --test test/state.test.mjs test/cli.test.mjs test/uploads.test.mjs test/records.test.mjs",
+    "test": "node --test test/state.test.mjs test/start.test.mjs test/cli.test.mjs test/uploads.test.mjs test/records.test.mjs",
     "test:e2e": "node test/page.e2e.mjs",
     "demo": "node scripts/demo.mjs"
   }

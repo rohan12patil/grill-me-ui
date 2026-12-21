@@ -203,6 +203,64 @@ try {
   await page.click("#sources summary");
   assert.equal(await page.isVisible("#sources .fold-body"), true);
 
+  // Add docs opens the Docs screen: pick or drop files, preview, remove, close.
+  await page.click("#btn-docs");
+  await page.waitForSelector("#docs-dialog[open]");
+  const before = await page.locator("#docs-dialog .file").count();
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="red"/></svg>'], "box.svg", { type: "image/svg+xml" }));
+    const zone = document.querySelector("#docs-dialog .drop");
+    zone.dispatchEvent(new DragEvent("dragenter", { dataTransfer: dt, bubbles: true }));
+    if (!document.querySelector("#dropzone").hidden) throw new Error("the page drop overlay should stay away");
+    zone.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => document.querySelector('#docs-dialog .file:has([title="box.svg"]) img')?.naturalWidth === 40);
+  assert.equal(await page.locator("#docs-dialog .file").count(), before + 1);
+  assert.match(await page.textContent("#docs-dialog [data-refs-note]"), /docs\/references\/\d{4}-\d\d-\d\d-e2e-grill\//);
+  await page.click('#docs-dialog [aria-label="Remove box.svg"]');
+  await page.waitForFunction((n) => document.querySelectorAll("#docs-dialog .file").length === n, before);
+  await page.click("#docs-dialog >> text=Done");
+  assert.equal(await page.isVisible("#docs-dialog"), false);
+
+  // A grill made with --start opens on the Start screen.
+  const s2 = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--start", "--topic", "Guest checkout"], { env, encoding: "utf8", cwd: PROJECT })).session;
+  const url2 = JSON.parse(cli(["serve", "--session", s2, "--detach", "--port", "0"])).url;
+  try {
+    const p2 = await browser.newPage();
+    p2.on("pageerror", (e) => errors.push(e.message));
+    p2.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await p2.goto(url2);
+    await p2.waitForSelector("#start-text");
+    assert.equal(await p2.inputValue("#start-text"), "Guest checkout");
+    assert.equal(await p2.isVisible(".layout"), false);
+    await p2.fill("#start-text", "");
+    await p2.click("#btn-start");
+    assert.match(await p2.textContent("#start-error"), /Say what needs to be done/);
+    await p2.fill("#start-text", "Guest checkout\nNo account needed.");
+    await p2.setInputFiles("#start [data-add-files]", { name: "brief.md", mimeType: "text/markdown", buffer: Buffer.from("# Brief") });
+    await p2.waitForSelector('#start [aria-label="Remove brief.md"]');
+    await p2.click("#start-options summary");
+    await p2.uncheck("#start-adr");
+    await p2.waitForTimeout(500);
+    await p2.reload(); // what was typed, added and chosen survives a reload
+    await p2.waitForSelector('#start [aria-label="Remove brief.md"]');
+    assert.equal(await p2.inputValue("#start-text"), "Guest checkout\nNo account needed.");
+    assert.equal(await p2.isChecked("#start-adr"), false);
+    await p2.press("#start-text", "Control+Enter");
+    const go = JSON.parse(cli(["wait", "--session", s2, "--after", "0", "--timeout", "5"]));
+    assert.deepEqual(go.actions.map((a) => a.type), ["docs", "start"]);
+    assert.equal(go.actions[1].record.adr, false);
+    assert.ok(fs.existsSync(path.join(PROJECT, go.actions[0].files[0].reference)));
+    await p2.waitForSelector("text=preparing the first round");
+    cli(["patch", "--session", s2], JSON.stringify({ agent: { status: "waiting", handled: 1 }, questions: [{ id: "q1", round: 1, title: "First?", options: [{ k: "A", text: "a" }], rec: { option: "A" } }] }));
+    await p2.waitForSelector(".opt");
+    assert.equal(await p2.isVisible("#start"), false);
+    await p2.close();
+  } finally {
+    cli(["stop", "--session", s2]);
+  }
+
   // No Trusted Types or CSP violations.
   const violations = await page.evaluate(() => window.__cspViolations || 0);
   assert.equal(violations, 0);

@@ -101,13 +101,29 @@ the `at` of the send it came in.
 ## Start
 
 Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>` (Codex), `@grill-me-ui <topic>`
-(OpenCode), or "grill me ui: <topic>" (any agent).
+(OpenCode), or "grill me ui: <topic>" (any agent). The topic is optional.
+
+Every grill opens on the **Start screen**, where the user says what needs to be done and can
+add files. Do not read the project or write questions until they press Start.
 
 1. From the project folder:
-   `node <skill>/bin/grill.mjs new --topic "<topic>" --intent "<the user's goal, 1-2 sentences>" --doc "<doc path>"`.
-   The doc defaults to `docs/<date>-<topic-slug>-design.md` (with `-2`, `-3` if a grill on
-   the same topic already claimed it), so each grill keeps its own record. Keep the printed `session` folder.
-2. **Ground yourself before asking anything.** Read what already answers questions: the code
+   `node <skill>/bin/grill.mjs new --start --topic "<the user's words>"`. Pass the topic as the
+   user typed it: it fills the text box. Leave `--topic` out if they gave none. Keep the
+   printed `session` folder.
+2. Start the page:
+   - Monitor mode: a persistent monitor running
+     `node <skill>/bin/grill.mjs serve --session <session> --open`, described as
+     `grill page: <topic>`.
+   - Wait mode: `node <skill>/bin/grill.mjs serve --session <session> --detach --open`.
+   `--open` opens the user's browser; it is best effort, so always print the URL as well.
+3. `node <skill>/bin/grill.mjs url --session <session>` prints the URL. Tell the user, in one
+   line, the URL and that the grill begins when they press Start. Return to listening.
+4. The first send carries a `start` action, after a `docs` action if they added files. `text`
+   is what they want done, and it replaces the topic you passed. The page has already set
+   `topic`, `intent`, `doc` and `record` in state.json from it; do not patch them. The doc
+   path is the user's choice or `docs/<date>-<topic-slug>-design.md` (with `-2`, `-3` if a
+   grill on the same topic already claimed it). Read the files (see `docs` below), then:
+5. **Ground yourself before asking anything.** Read what already answers questions: the code
    that the topic touches, `README`, `GLOSSARY.md` / `CONTEXT.md`, `docs/adr/`, and any
    design docs. Never ask the user what the repository can tell you. Use the words the
    glossary already defines. For decisions, start with `docs/adr/README.md` (the ADR index)
@@ -116,20 +132,12 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>` (Codex), `@grill-me-
      the topic needs one changed, ask that as its own question: name the ADR in the body,
      propose the specific change, and make it `careful` and `durable`.
    - **proposed** ADRs are context, not rules. **superseded** ADRs are history only: follow
-     the "superseded by" link to the one in force. If the user mentioned
-   documents that are not in the repo (a PRD, notes, a design export), tell them they can
+     the "superseded by" link to the one in force.
+   If the user mentioned documents that are not in the repo (a PRD, notes, a design export), tell them they can
    drop those files on the page; they reach you with the next Send (see `docs` below).
-3. Patch round 1: one to three independent questions (see Interview method), any `terms`,
-   and `"agent": { "status": "waiting" }`.
-4. Start the page:
-   - Monitor mode: a persistent monitor running
-     `node <skill>/bin/grill.mjs serve --session <session> --open`, described as
-     `grill page: <topic>`.
-   - Wait mode: `node <skill>/bin/grill.mjs serve --session <session> --detach --open`.
-   `--open` opens the user's browser; it is best effort, so always print the URL as well.
-5. `node <skill>/bin/grill.mjs url --session <session>` prints the URL. Tell the user, in one
-   line, the URL, how many questions are waiting, and where the doc will be written (they can
-   change the path by telling you). Return to listening.
+6. Patch round 1: one to three independent questions (see Interview method), any `terms`,
+   and `"agent": { "status": "waiting", "handled": <seq> }`. Tell the user, in one line, how
+   many questions are waiting and where the doc will be written. Return to listening.
 
 ## Resume (`/grill-me-ui resume`)
 
@@ -139,8 +147,9 @@ Triggered by `/grill-me-ui <topic>`, `$grill-me-ui <topic>` (Codex), `@grill-me-
 2. Read `<session>/state.json` once (reading is fine). Run
    `node <skill>/bin/grill.mjs pending --session <session>` and handle every printed send in
    order, in one turn, with **one** patch at the end whose `agent.handled` is the last seq.
-3. Start the page as in Start step 4 but **without `--open`**: the server reuses its last
-   port, so a tab the user still has open reconnects by itself. Then Start step 5.
+3. Start the page as in Start step 2 but **without `--open`**: the server reuses its last
+   port, so a tab the user still has open reconnects by itself. Print the URL. If state.json
+   has a `start` key, the user has not pressed Start yet: carry on from Start step 3.
 
 ## Repo docs: glossary and ADRs
 
@@ -168,7 +177,7 @@ hand, so the format is the same for every agent and each write is logged in `sta
   ```json
   { "context": "Why this came up, in two to four sentences, with facts from the code and docs.",
     "why": "Why the chosen option wins, naming what it gives up.",
-    "rejected": { "B": "Lost because …", "C": "Lost because …" },
+    "rejected": { "B": "the reason it lost, as a clause that follows \"because\"", "C": "…" },
     "consequences": "What becomes easier, what becomes harder, and what to watch." }
   ```
 
@@ -212,11 +221,15 @@ errors) are status only.
      with the change. If the note contradicts an answered question, do not change the answer:
      reopen that question, quote the note in its thread, set `rec` to what the note implies and
      `updated: true`.
-   - `docs`: the user uploaded documents. Handle this **first**, before the other actions,
+   - `start`: the user pressed Start. See Start step 4.
+   - `docs`: the user added files. Handle this **first**, before the other actions,
      because what is in them can change your answers. Each entry of `files` has an absolute
-     `path` (the original) and `text` (a plain-text copy, or `null` when none could be made).
-     Read `text` when it exists; otherwise open `path` if your tools can read that kind of file
-     (images, PDFs), and say so if they cannot. Then:
+     `path` (the original, already saved in the project at `reference`) and `text` (a
+     plain-text copy, or `null` when none could be made). Read `text` when it exists;
+     otherwise open `path` if your tools can read that kind of file (images, PDFs), and say so
+     if they cannot. A video has `frames`, still images in time order with the time in the
+     name: look at those, record it as `partial`, and say that the sound was not read. With no
+     `frames`, record it as `unreadable` and ask the user what it shows if it matters. Then:
      - record each one in `docs`: `{"id":"d1","name":"…","status":"read|partial|unreadable",
        "summary":"one sentence on what it is and what it settles"}`. Use `partial` when you
        only read part (a long file, an image you could not fully interpret).
@@ -325,8 +338,10 @@ Once a finish is queued the page refuses new sends, so nothing arrives while you
    `durable` question, linking its ADR from `state.written` when there is one: the decision in bold, a ratings table with options as rows and axes as
    columns written as words, then each rejected option and why it lost); **Routine choices**
    (one bullet per other answered question); **Verified facts** (what you established by
-   reading rather than asking); **Sources** (each uploaded document by name with its summary,
-   and the repo files you relied on); **Risks**; **Deferred** (and what would reopen each); **Open
+   reading rather than asking); **Sources** (each file the user added, linked at its
+   `reference` path with its summary, and the repo files you relied on; one with `localOnly` is
+   over 100 MB and kept out of git, so name it without a link and say it is only on the user's
+   computer); **Risks**; **Deferred** (and what would reopen each); **Open
    threads**.
 2. If a visual exists, make sure it matches every answer (redraw once if not), then copy it
    to `docs/<slug>-visual.html` next to the doc and link it from the summary.
@@ -337,7 +352,7 @@ Once a finish is queued the page refuses new sends, so nothing arrives while you
 
 ## Wait mode
 
-1. Start the page with `serve --detach` (Start step 4). Never start `serve` with a shell `&`
+1. Start the page with `serve --detach` (Start step 2). Never start `serve` with a shell `&`
    or as a harness background job: it can hold your shell so `wait` never runs.
 2. Drain anything queued: `node <skill>/bin/grill.mjs pending --session <session>`, handled
    as in Resume step 2.
@@ -359,6 +374,7 @@ Once a finish is queued the page refuses new sends, so nothing arrives while you
 {
   "topic": "…", "intent": "…", "doc": "docs/2026-12-16-x-design.md", "project": "/abs/path", "created": "ISO",
   "agent": { "status": "waiting|working", "since": "ISO", "handled": 3 },
+  "start": { "text": "…" },                                          // only until the user presses Start
   "note": "short sentence shown above the question",
   "axes": [{ "key": "ux", "name": "User experience" }],              // optional
   "terms": [{ "term": "Round", "def": "…", "avoid": ["batch"] }],
@@ -391,8 +407,10 @@ A send line (`events.jsonl`, and `serve`'s stdout):
   { "q": "q5", "type": "thread", "text": "…" },
   { "q": "q6", "type": "defer" }, { "q": "q2", "type": "reopen" }, { "q": "q8", "type": "explore" },
   { "type": "docs", "ids": ["d1"], "q": "q3 (only when attached in a question's discussion)", "note": "optional", "files": [
-    { "id": "d1", "name": "PRD.docx", "kind": "docx|pdf|text|image|other", "size": 48211,
-      "path": "/abs/session/uploads/d1-PRD.docx", "text": "/abs/session/uploads/d1-PRD.docx.txt", "chars": 18230, "note": "…" } ] },
+    { "id": "d1", "name": "PRD.docx", "kind": "docx|pdf|text|image|video|other", "size": 48211,
+      "path": "/abs/project/docs/references/2026-12-16-x/PRD.docx", "reference": "docs/references/2026-12-16-x/PRD.docx",
+      "frames": ["/abs/… (videos, when ffmpeg is installed)"], "localOnly": "true when over 100 MB", "text": "/abs/session/uploads/d1-PRD.docx.txt", "chars": 18230, "note": "…" } ] },
+  { "type": "start", "text": "what needs to be done", "topic": "…", "doc": "docs/…-design.md", "record": { "glossary": true, "adr": true } },
   { "type": "record", "glossary": true, "adr": false },
   { "type": "visualize" }, { "type": "visual-feedback", "text": "…" }, { "type": "finish" } ] }
 ```

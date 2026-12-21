@@ -8,7 +8,9 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { docxToText, kindOf, looksLikeText } from "../skills/grill-me-ui/lib/extract.mjs";
-import { safeName } from "../skills/grill-me-ui/lib/uploads.mjs";
+import { safeName, uploadLimit } from "../skills/grill-me-ui/lib/uploads.mjs";
+import { ignoreReference, saveReference } from "../skills/grill-me-ui/lib/references.mjs";
+import { frameTimes, parseDuration } from "../skills/grill-me-ui/lib/video.mjs";
 
 // A tiny ZIP writer, enough to build a .docx fixture without dependencies.
 function zip(entries) {
@@ -66,11 +68,13 @@ test("upload names cannot escape the uploads folder", () => {
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "grill-me-ui", "bin", "grill.mjs");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "grill-up-"));
 const env = { ...process.env, GRILL_ME_HOME: HOME };
-const run = (args, input) => spawnSync(process.execPath, [CLI, ...args], { env, input, encoding: "utf8" });
+const PROJECT = path.join(HOME, "project");
+fs.mkdirSync(PROJECT);
+const run = (args, input) => spawnSync(process.execPath, [CLI, ...args], { env, input, encoding: "utf8", cwd: PROJECT });
 let session, url;
 
 before(() => {
-  session = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "Uploads"], { env, encoding: "utf8" })).session;
+  session = JSON.parse(execFileSync(process.execPath, [CLI, "new", "--topic", "Uploads"], { env, encoding: "utf8", cwd: PROJECT })).session;
   run(["patch", "--session", session], JSON.stringify({
     agent: { status: "waiting" },
     questions: [{ id: "q1", round: 1, title: "Q", options: [{ k: "A", text: "a" }], rec: { option: "A" } }],
@@ -105,6 +109,12 @@ test("a docs action reaches the agent with absolute paths", async () => {
   assert.equal(a.files.length, 2);
   assert.ok(path.isAbsolute(a.files[1].path) && fs.existsSync(a.files[1].text));
   assert.equal(a.files[1].kind, "docx");
+  // Sent files now live in the project; the extracted text stays in the session.
+  assert.match(a.files[1].reference, /^docs\/references\/\d{4}-\d\d-\d\d-uploads\/PRD\.docx$/);
+  assert.equal(fs.realpathSync(a.files[1].path), fs.realpathSync(path.join(PROJECT, a.files[1].reference)));
+  assert.equal(fs.readFileSync(a.files[0].text, "utf8"), "# Notes\nShip on Friday.");
+  assert.ok(!fs.existsSync(path.join(session, "uploads", "d1-notes.md")));
+  assert.equal(fs.readdirSync(path.dirname(a.files[0].path)).length, 2); // not the unsent d3
 });
 
 test("sent uploads cannot be deleted; unsent ones can", async () => {
@@ -139,4 +149,50 @@ test("agent doc notes and question refs validate", () => {
   assert.equal(ok.status, 0, ok.stderr);
   const bad = run(["patch", "--session", session], JSON.stringify({ docs: [{ id: "d1", status: "skimmed", summary: "x" }] }));
   assert.notEqual(bad.status, 0);
+});
+
+test("videos get a larger limit, and frames are spread across them", () => {
+  assert.equal(kindOf("demo.MP4"), "video");
+  assert.equal(uploadLimit("demo.mp4") / uploadLimit("demo.pdf"), 20);
+  assert.equal(parseDuration("  Duration: 00:03:20.50, start: 0"), 200.5);
+  assert.deepEqual(frameTimes(10), [2.5, 7.5]);
+  assert.equal(frameTimes(3600).length, 12);
+  assert.equal(frameTimes(0.4).length, 1);
+});
+
+test("a file over its limit is refused and leaves nothing behind", async () => {
+  const res = await upload("big.txt", Buffer.alloc(25 * 1024 * 1024 + 1, 97));
+  assert.equal(res.status, 413);
+  assert.deepEqual(fs.readdirSync(path.join(session, "uploads")).filter((f) => f.startsWith(".incoming")), []);
+});
+
+test("previews serve images and byte ranges, and nothing else", async () => {
+  const img = await (await upload("pic.png", Buffer.from("0123456789"))).json();
+  const at = `${url}api/uploads/${img.id}/file`;
+  const whole = await fetch(at);
+  assert.equal(whole.headers.get("content-type"), "image/png");
+  assert.match(whole.headers.get("content-security-policy"), /sandbox/);
+  assert.equal(await whole.text(), "0123456789");
+  const part = await fetch(at, { headers: { range: "bytes=2-4" } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-range"), "bytes 2-4/10");
+  assert.equal(await part.text(), "234");
+  assert.equal((await fetch(at, { headers: { range: "bytes=50-" } })).status, 416);
+  const html = await (await upload("x.html", "<script>1</script>")).json();
+  assert.equal((await fetch(`${url}api/uploads/${html.id}/file`)).status, 404);
+});
+
+test("references never overwrite each other, and big ones are kept out of git", () => {
+  const dir = fs.mkdtempSync(path.join(HOME, "refs-"));
+  const save = (text) => {
+    const from = path.join(dir, "in");
+    fs.writeFileSync(from, text);
+    return saveReference(dir, "docs/references/x", "a.mp4", from);
+  };
+  assert.equal(save("1"), "docs/references/x/a.mp4");
+  assert.equal(save("2"), "docs/references/x/a-2.mp4");
+  assert.equal(fs.readFileSync(path.join(dir, "docs/references/x/a.mp4"), "utf8"), "1");
+  ignoreReference(dir, "docs/references/x/a.mp4");
+  ignoreReference(dir, "docs/references/x/a.mp4");
+  assert.equal(fs.readFileSync(path.join(dir, "docs/references/.gitignore"), "utf8").match(/^\/x\/a\.mp4$/gm).length, 1);
 });

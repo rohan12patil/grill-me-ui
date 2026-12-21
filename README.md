@@ -29,11 +29,13 @@ To install with the GitHub CLI, by hand, or for one repo only, see the
 /grill-me-ui <the plan, feature or workflow you want grilled>
 ```
 
-The agent reads your code and docs, then opens the page. On it you can:
+The page opens on a Start screen. Say what needs to be done, add any documents, images or
+videos, and press **Start**. The agent reads your files and your code, then asks its first
+questions. On the page you can:
 
 - pick an option or type your own answer (`A` to `D` pick, `J`/`K` move between questions)
 - ask or push back in each question's thread, on the right
-- drop in files or paste screenshots to give the agent more context
+- add files or paste screenshots at any time to give the agent more context
 - press **Send to agent** (Ctrl/⌘ + Enter) to send everything at once
 - press **Finish grill** when you're done
 
@@ -43,7 +45,7 @@ have it draw the design so far.
 
 Finish writes the design doc to `docs/<date>-<topic>-design.md`. Along the way, the agent adds
 settled terms to `GLOSSARY.md` and records each hard-to-reverse decision in `docs/adr/`. You
-can switch both off on the page.
+can switch both off on the page. Files you add are kept in `docs/references/`.
 
 To continue a grill you didn't finish, run `/grill-me-ui resume`.
 
